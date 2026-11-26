@@ -1,2 +1,6 @@
 [env]
 CMAKE_CUDA_ARCHITECTURES = "89"
+# Where the Arch Linux cuda package installs the toolkit. Its bin directory is
+# not on PATH in CI and makepkg.
+CUDA_PATH = "/opt/cuda"
+CUDACXX = "/opt/cuda/bin/nvcc"

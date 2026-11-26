@@ -1,0 +1,15 @@
+# Downloads the speech and language models (about 2.6 GiB) into the user's
+# cache. sujad pulls this unit in on each start, so a failed download starts
+# again when sujad restarts. The condition stops it when every model is there.
+[Unit]
+Description=Download the Suja voice assistant models
+Documentation=https://github.com/crown-os/suja
+ConditionPathExists=!%C/crownos/suja/models/.complete
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/crownos/suja/fetch-models %C/crownos/suja/models
+TimeoutStartSec=infinity
+Nice=19
+IOSchedulingClass=idle

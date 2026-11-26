@@ -2,14 +2,19 @@
 Description=Suja voice assistant
 Documentation=https://github.com/crown-os/suja
 PartOf=graphical-session.target
-After=graphical-session.target pipewire.service wireplumber.service
-Wants=pipewire.service
+Wants=suja-models.service pipewire.service
+After=graphical-session.target suja-models.service pipewire.service wireplumber.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/sujad
+# sujad stops when a model is missing. The delay grows to 10 minutes, so a
+# missing model or GPU does not restart it in a tight loop.
 Restart=on-failure
 RestartSec=3
+RestartSteps=8
+RestartMaxDelaySec=10min
 NoNewPrivileges=yes
 LockPersonality=yes
 Environment=RUST_LOG=info

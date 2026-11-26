@@ -23,6 +23,8 @@ packaging/fetch-models.sh ~/.cache/crownos/suja/models
 
 The daemon looks in `/usr/share/crownos/suja/models` first, then `~/.cache/crownos/suja/models`.
 
+In the package, `sujad.service` starts `suja-models.service`, which runs this script for `~/.cache/crownos/suja/models` until all the models are there.
+
 ## Build and run
 
 ```sh
