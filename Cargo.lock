@@ -2148,6 +2148,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "secrecy"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
+name = "secrets-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "regex",
+ "serde",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "secrets-protocol"
+version = "0.1.0"
+dependencies = [
+ "crownos-ipc",
+ "rustix",
+ "secrecy",
+ "secrets-core",
+ "serde",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "selectors"
 version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2416,8 +2449,8 @@ dependencies = [
  "ron 0.10.1",
  "serde",
  "suja-agent",
- "suja-llm",
  "suja-proto",
+ "suja-router",
  "suja-tools",
  "tokio",
  "tokio-util",
@@ -2430,11 +2463,10 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "serde_json",
- "suja-llm",
+ "suja-model",
  "suja-tools",
  "thiserror",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
@@ -2452,7 +2484,56 @@ dependencies = [
 ]
 
 [[package]]
-name = "suja-llm"
+name = "suja-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "suja-model-anthropic"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "suja-model-http",
+ "tokio",
+]
+
+[[package]]
+name = "suja-model-cli"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "tokio",
+]
+
+[[package]]
+name = "suja-model-http"
+version = "0.1.0"
+dependencies = [
+ "crownos-ipc",
+ "reqwest",
+ "secrets-core",
+ "secrets-protocol",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "suja-model-llama"
 version = "0.1.0"
 dependencies = [
  "dirs",
@@ -2460,9 +2541,23 @@ dependencies = [
  "llama-cpp-2",
  "serde",
  "serde_json",
+ "suja-model",
  "thiserror",
+ "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "suja-model-openai"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "suja-model-http",
+ "tokio",
 ]
 
 [[package]]
@@ -2471,6 +2566,23 @@ version = "0.1.0"
 dependencies = [
  "crownos-ipc",
  "serde",
+]
+
+[[package]]
+name = "suja-router"
+version = "0.1.0"
+dependencies = [
+ "ron 0.10.1",
+ "serde",
+ "suja-model",
+ "suja-model-anthropic",
+ "suja-model-cli",
+ "suja-model-http",
+ "suja-model-llama",
+ "suja-model-openai",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2520,8 +2632,9 @@ dependencies = [
  "serde_json",
  "suja-agent",
  "suja-context",
- "suja-llm",
+ "suja-model",
  "suja-proto",
+ "suja-router",
  "suja-speech",
  "suja-tools",
  "tokio",

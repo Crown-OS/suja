@@ -6,7 +6,6 @@ mod ipc;
 mod orchestrator;
 mod tts_thread;
 mod turn;
-mod vram;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,10 +13,9 @@ use std::sync::atomic::AtomicU32;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use suja_agent::{Agent, WorkerHandle};
-use suja_llm::models::find_model;
-use suja_llm::{EngineOptions, SessionOptions};
+use suja_agent::Agent;
 use suja_proto::AssistantState;
+use suja_router::load_models;
 use suja_speech::tts::SherpaSynthesizer;
 use suja_speech::{ModelPaths, Synthesizer, TtsBackend, TtsOptions};
 use suja_tools::Registry;
@@ -36,24 +34,13 @@ async fn main() -> Result<()> {
         )
         .init();
     let config = Config::load()?;
-    vram::preflight(config.min_free_vram_mib).await?;
 
-    let model_path = find_model(&config.model_file)
-        .with_context(|| format!("model {} not found", config.model_file))?;
     let registry = Arc::new(Registry::with_defaults(&config.tool_settings()));
-    let worker_options = Agent::worker_options(
-        &registry,
-        EngineOptions {
-            model_path,
-            gpu_layers: 1000,
-        },
-        SessionOptions::default(),
-    )?;
-    let worker = WorkerHandle::spawn(worker_options)
+    let models = load_models(&config.model_config())
         .await
-        .context("load language model")?;
-    let agent_worker = worker.clone();
-    let agent = Arc::new(Agent::new(worker, registry));
+        .context("load the language models")?;
+    tracing::info!(models = %models.description, "language models ready");
+    let agent = Arc::new(Agent::new(models.base, models.experts, registry));
 
     let paths = ModelPaths::discover(&config.stt_model_dir, &config.tts.model_dir)
         .context("speech models")?;
@@ -80,7 +67,7 @@ async fn main() -> Result<()> {
     let ipc = IpcServer::bind(
         Shared {
             state: state_rx,
-            model: config.model_file.clone(),
+            model: models.description,
             tts_backend: config.tts.backend.clone(),
             context_tokens: context_tokens.clone(),
         },
@@ -109,14 +96,11 @@ async fn main() -> Result<()> {
         },
     );
     tracing::info!(preferred_hotkey = %config.hotkey, "sujad ready");
-    let worker = agent_worker.clone();
-    let result = tokio::select! {
+    tokio::select! {
         result = ipc.run() => result,
         result = orchestrator.run() => result,
         _ = terminate() => Ok(()),
-    };
-    worker.shutdown();
-    result
+    }
 }
 
 async fn terminate() {

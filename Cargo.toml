@@ -3,7 +3,13 @@ resolver = "3"
 members = [
   "crates/suja-proto",
   "crates/suja-speech",
-  "crates/suja-llm",
+  "crates/suja-model",
+  "crates/suja-model-llama",
+  "crates/suja-model-http",
+  "crates/suja-model-openai",
+  "crates/suja-model-anthropic",
+  "crates/suja-model-cli",
+  "crates/suja-router",
   "crates/suja-tools",
   "crates/suja-agent",
   "crates/suja-context",
@@ -26,12 +32,20 @@ dbg_macro = "deny"
 [workspace.dependencies]
 suja-proto = { path = "crates/suja-proto" }
 suja-speech = { path = "crates/suja-speech" }
-suja-llm = { path = "crates/suja-llm" }
+suja-model = { path = "crates/suja-model" }
+suja-model-http = { path = "crates/suja-model-http" }
+suja-model-openai = { path = "crates/suja-model-openai" }
+suja-model-anthropic = { path = "crates/suja-model-anthropic" }
+suja-model-cli = { path = "crates/suja-model-cli" }
+suja-router = { path = "crates/suja-router", default-features = false }
+suja-model-llama = { path = "crates/suja-model-llama", default-features = false }
 suja-tools = { path = "crates/suja-tools" }
 suja-agent = { path = "crates/suja-agent" }
 suja-context = { path = "crates/suja-context" }
 
 crownos-ipc = { git = "https://github.com/crown-os/crownos-ipc" }
+secrets-core = { path = "../crownos-secrets-manager/crates/secrets-core" }
+secrets-protocol = { path = "../crownos-secrets-manager/crates/secrets-protocol" }
 crownos-config = { git = "https://github.com/crown-os/crownos-config", default-features = false }
 crownui-audio = { package = "audio", git = "https://github.com/crown-os/crownui" }
 crownos-protocols = { git = "https://github.com/crown-os/crownos-protocols", features = ["client"] }
@@ -49,6 +63,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive"] }
 rtrb = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
 dirs = "6"
 
 [patch."https://github.com/crown-os/crownos-ipc"]

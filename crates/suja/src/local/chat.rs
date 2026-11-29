@@ -1,5 +1,4 @@
 use std::io::Write;
-use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -7,16 +6,7 @@ use suja_agent::{Agent, TurnEvent};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
-use super::setup::load_agent;
-
-pub async fn chat(model: Option<PathBuf>, prompt: String) -> Result<()> {
-    let agent = load_agent(model).await?;
-    let result = converse(&agent, prompt).await;
-    agent.worker().shutdown();
-    result
-}
-
-async fn converse(agent: &Agent, prompt: String) -> Result<()> {
+pub async fn chat(agent: &Agent, prompt: String) -> Result<()> {
     if !prompt.trim().is_empty() {
         return run_turn(agent, &prompt).await;
     }
@@ -58,6 +48,9 @@ async fn run_turn(agent: &Agent, text: &str) -> Result<()> {
                         outcome.spoken_summary
                     );
                 }
+                TurnEvent::Handoff { expert, task } => {
+                    let _ = write!(out, "\n  [asking {expert}: {task}]\n");
+                }
                 TurnEvent::NeedsConfirmation(call) => {
                     let _ = writeln!(out, "  [waiting for a yes before running {}]", call.name);
                 }
@@ -66,12 +59,11 @@ async fn run_turn(agent: &Agent, text: &str) -> Result<()> {
             let _ = out.flush();
         })
         .await?;
-    let stats = agent.worker().stats().await?;
     eprintln!(
         "\n  first token {} ms, total {} ms, context {} tokens",
         first_token.map_or(0, |d| d.as_millis()),
         started.elapsed().as_millis(),
-        stats.tokens_in_context
+        agent.context_tokens()
     );
     Ok(())
 }

@@ -12,7 +12,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util"] }
 suja-agent = { workspace = true, optional = true }
-suja-llm = { workspace = true, optional = true }
+suja-router = { workspace = true, optional = true }
 suja-tools = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
@@ -21,7 +21,9 @@ tracing-subscriber = { workspace = true, optional = true }
 
 [features]
 default = []
-local = ["dep:suja-agent", "dep:suja-llm", "dep:suja-tools", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
+local = ["dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
+llama = ["local", "suja-router/llama"]
+cuda = ["llama", "suja-router/cuda"]
 
 [lints]
 workspace = true
