@@ -346,6 +346,12 @@ Done when: `suja ask "what am I looking at"` names the focused app, and a `.env`
 
 ### S1. Interaction events and memories
 
+The VCE side of S1 follows `crownos-visual-context-engine/docs/09-signals-and-prediction.md` §28, milestones V0 to V6: first the bugs it found (B1 to B6: ids that restart, working memory never restored, two `forget` bugs, `pause` that never resumes, `remember` that stores values), then agent separation, actions, the `ppm-mix` next-action model, memories and the context pack. S0 already did B10 (retention) and most of V1 (key-name rule, prefixes, secret-file titles).
+
+The compositor part (protocol v3 with `interaction` and `origin`, B8, B9) waits until agent workspace M1 and M2 are merged, because that work changes the same crownpositor files.
+
+For a focused secret file, the VCE reads the file itself for names only (docs/09 §22.6), limited to the path patterns of §2.4 and the focused document. It is cheaper than OCR, and no value ever reaches OCR.
+
 | Repo | Work |
 |---|---|
 | crownos-protocols | `crownos_context_v1` v3 `interaction` event (§2.3). |
