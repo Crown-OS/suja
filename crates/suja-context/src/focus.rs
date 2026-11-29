@@ -2,14 +2,22 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use crownos_protocols::plugin_host::v1::client::crownos_plugin_host_v1::{
-    self, CrownosPluginHostV1, Watch,
+use crownos_protocols::context::v1::client::crownos_context_manager_v1::{
+    self, CrownosContextManagerV1,
 };
+use crownos_protocols::context::v1::client::crownos_context_window_v1::{
+    self, CrownosContextWindowV1,
+};
+use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
 
 use crate::error::ContextError;
+
+/// Version 2 lets many clients bind the context manager, each with its own
+/// scope. Version 1 is for the context engine only.
+const CONTEXT_MANAGER_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FocusedWindow {
@@ -17,15 +25,46 @@ pub struct FocusedWindow {
     pub title: String,
 }
 
+/// The window description that the compositor sends before `done`.
 #[derive(Default)]
-struct Windows {
-    open: HashMap<u32, FocusedWindow>,
-    focused: u32,
+struct PendingWindow(Mutex<FocusedWindow>);
+
+impl PendingWindow {
+    fn update(&self, change: impl FnOnce(&mut FocusedWindow)) {
+        if let Ok(mut window) = self.0.lock() {
+            change(&mut window);
+        }
+    }
+
+    fn snapshot(&self) -> FocusedWindow {
+        self.0
+            .lock()
+            .map(|window| window.clone())
+            .unwrap_or_default()
+    }
 }
 
+#[derive(Default)]
+struct Windows {
+    open: HashMap<ObjectId, FocusedWindow>,
+    focused: Option<ObjectId>,
+}
+
+impl Windows {
+    fn focused_window(&self) -> Option<FocusedWindow> {
+        self.focused
+            .as_ref()
+            .and_then(|id| self.open.get(id))
+            .cloned()
+    }
+}
+
+/// Follows the focused window through `crownos_context_v1`. The compositor
+/// sends titles only when the user granted suja the text scope; without it,
+/// the title stays empty.
 #[derive(Clone)]
 pub struct FocusWatcher {
-    windows: Arc<Mutex<Windows>>,
+    focused: Arc<Mutex<Option<FocusedWindow>>>,
 }
 
 impl FocusWatcher {
@@ -34,37 +73,40 @@ impl FocusWatcher {
             Connection::connect_to_env().map_err(|e| ContextError::Wayland(e.to_string()))?;
         let (globals, mut queue) = registry_queue_init::<Windows>(&connection)
             .map_err(|e| ContextError::Wayland(e.to_string()))?;
-        let host: CrownosPluginHostV1 = globals.bind(&queue.handle(), 1..=1, ()).map_err(|_| {
-            ContextError::Wayland("compositor does not offer crownos_plugin_host_v1".into())
-        })?;
-        host.watch(Watch::Windows);
+        globals
+            .bind::<CrownosContextManagerV1, _, _>(
+                &queue.handle(),
+                CONTEXT_MANAGER_VERSION..=CONTEXT_MANAGER_VERSION,
+                (),
+            )
+            .map_err(|_| {
+                ContextError::Wayland("compositor does not offer crownos_context_manager_v1".into())
+            })?;
         connection
             .flush()
             .map_err(|e| ContextError::Wayland(e.to_string()))?;
-        let windows = Arc::new(Mutex::new(Windows::default()));
-        let shared = windows.clone();
+        let focused = Arc::new(Mutex::new(None));
+        let shared = focused.clone();
         thread::Builder::new()
             .name("suja-focus".into())
             .spawn(move || {
-                let mut state = Windows::default();
+                let mut windows = Windows::default();
                 loop {
-                    if queue.blocking_dispatch(&mut state).is_err() {
+                    if queue.blocking_dispatch(&mut windows).is_err() {
                         tracing::info!("focus watcher: compositor connection closed");
                         return;
                     }
                     if let Ok(mut snapshot) = shared.lock() {
-                        snapshot.open = state.open.clone();
-                        snapshot.focused = state.focused;
+                        *snapshot = windows.focused_window();
                     }
                 }
             })
             .map_err(|e| ContextError::Wayland(e.to_string()))?;
-        Ok(Self { windows })
+        Ok(Self { focused })
     }
 
     pub fn current(&self) -> Option<FocusedWindow> {
-        let windows = self.windows.lock().ok()?;
-        windows.open.get(&windows.focused).cloned()
+        self.focused.lock().ok()?.clone()
     }
 }
 
@@ -80,27 +122,51 @@ impl Dispatch<WlRegistry, GlobalListContents> for Windows {
     }
 }
 
-impl Dispatch<CrownosPluginHostV1, ()> for Windows {
+impl Dispatch<CrownosContextManagerV1, ()> for Windows {
     fn event(
         windows: &mut Self,
-        _: &CrownosPluginHostV1,
-        event: crownos_plugin_host_v1::Event,
+        _: &CrownosContextManagerV1,
+        event: crownos_context_manager_v1::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        use crownos_plugin_host_v1::Event;
+        use crownos_context_manager_v1::Event;
         match event {
-            Event::WindowOpened {
-                id, app_id, title, ..
+            Event::Focus { window, .. } => windows.focused = window.map(|window| window.id()),
+            Event::Revoked { .. } => {
+                tracing::info!("focus watcher: the user withdrew suja's context grant");
+                *windows = Windows::default();
             }
-            | Event::WindowChanged { id, app_id, title } => {
-                windows.open.insert(id, FocusedWindow { app_id, title });
+            _ => {}
+        }
+    }
+
+    event_created_child!(Windows, CrownosContextManagerV1, [
+        crownos_context_manager_v1::EVT_WINDOW_OPCODE => (CrownosContextWindowV1, PendingWindow::default()),
+    ]);
+}
+
+impl Dispatch<CrownosContextWindowV1, PendingWindow> for Windows {
+    fn event(
+        windows: &mut Self,
+        window: &CrownosContextWindowV1,
+        event: crownos_context_window_v1::Event,
+        pending: &PendingWindow,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use crownos_context_window_v1::Event;
+        match event {
+            Event::AppId { app_id } => pending.update(|record| record.app_id = app_id),
+            Event::Title { title } => pending.update(|record| record.title = title),
+            Event::Done => {
+                windows.open.insert(window.id(), pending.snapshot());
             }
-            Event::WindowClosed { id } => {
-                windows.open.remove(&id);
+            Event::Closed => {
+                windows.open.remove(&window.id());
+                window.destroy();
             }
-            Event::WindowFocused { id } => windows.focused = id,
             _ => {}
         }
     }
