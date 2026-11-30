@@ -47,6 +47,7 @@ suja-context = { path = "crates/suja-context" }
 suja-suggest = { path = "crates/suja-suggest" }
 
 crownos-ipc = { git = "https://github.com/crown-os/crownos-ipc" }
+context-protocol = { git = "https://github.com/crown-os/crownos-visual-context-engine" }
 secrets-core = { path = "../crownos-secrets-manager/crates/secrets-core" }
 secrets-protocol = { path = "../crownos-secrets-manager/crates/secrets-protocol" }
 crownos-config = { git = "https://github.com/crown-os/crownos-config", default-features = false }
@@ -70,6 +71,8 @@ rtrb = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
 dirs = "6"
 
+[patch."https://github.com/crown-os/crownos-visual-context-engine"]
+context-protocol = { path = "../crownos-visual-context-engine/crates/context-protocol" }
 [patch."https://github.com/crown-os/crownos-ipc"]
 crownos-ipc = { path = "../crownos-ipc" }
 [patch."https://github.com/crown-os/crownos-config"]

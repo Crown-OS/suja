@@ -108,7 +108,7 @@
                 screen_lines: ["$ git commit -s -m \"Add suggestions\"", "[main 1a2b3c4] Add suggestions"],
                 predicted_next: [(action: "run_in_terminal(git push)", probability: 0.7), (action: "visit(github.com)", probability: 0.2)],
             ),
-            expect: First("procedure.run_in_terminal"),
+            expect: First("run_in_terminal(git push)"),
         ),
         (
             name: "a failed build outranks the usual push",

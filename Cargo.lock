@@ -524,6 +524,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "context-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "context-protocol"
+version = "0.1.0"
+dependencies = [
+ "context-core",
+ "crownos-ipc",
+ "serde",
+]
+
+[[package]]
 name = "cookie-factory"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3131,6 +3147,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "audio",
+ "context-protocol",
  "crownos-config",
  "crownos-ipc",
  "crownos-protocols",

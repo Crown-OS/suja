@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::pack::ContextPack;
+use crate::pack::{ContextPack, PreferenceHint};
 
 /// A dismissed kind does not show again on the same screen for this long.
 pub const DISMISS_HIDES_FOR: Duration = Duration::from_secs(24 * 60 * 60);
@@ -71,10 +71,21 @@ impl Preferences {
 
     /// A factor for the score: 1 with no history, up to 2 for a kind the user
     /// always picks, near 0 for one the user always passes over. `None` while
-    /// the kind is hidden.
-    pub fn factor(&self, kind: &str, screen: &str, now: Instant) -> Option<f32> {
+    /// the kind is hidden. This session's own record comes first; without
+    /// one, the engine's `hints` count.
+    pub fn factor(
+        &self,
+        kind: &str,
+        screen: &str,
+        hints: &[PreferenceHint],
+        now: Instant,
+    ) -> Option<f32> {
         let Some(preference) = self.table.get(&(kind.to_owned(), screen.to_owned())) else {
-            return Some(1.0);
+            return match hints.iter().find(|hint| hint.kind == kind) {
+                Some(hint) if hint.hidden => None,
+                Some(hint) => Some(2.0 * hint.mean.clamp(0.0, 1.0)),
+                None => Some(1.0),
+            };
         };
         if preference.hidden_until.is_some_and(|until| now < until) {
             return None;
@@ -91,17 +102,43 @@ mod tests {
     fn picks_raise_and_passes_lower_the_factor() {
         let now = Instant::now();
         let mut preferences = Preferences::default();
-        assert_eq!(preferences.factor("a", "code|env", now), Some(1.0));
+        assert_eq!(preferences.factor("a", "code|env", &[], now), Some(1.0));
         preferences.record("a", "code|env", Feedback::Picked, now);
         assert!(
             preferences
-                .factor("a", "code|env", now)
+                .factor("a", "code|env", &[], now)
                 .is_some_and(|f| f > 1.0)
         );
         preferences.record("b", "code|env", Feedback::ShownNotPicked, now);
         assert!(
             preferences
-                .factor("b", "code|env", now)
+                .factor("b", "code|env", &[], now)
+                .is_some_and(|f| f < 1.0)
+        );
+    }
+
+    #[test]
+    fn engine_hints_count_until_this_session_has_its_own_record() {
+        let now = Instant::now();
+        let mut preferences = Preferences::default();
+        let hints = [
+            PreferenceHint {
+                kind: "a".into(),
+                mean: 0.9,
+                hidden: false,
+            },
+            PreferenceHint {
+                kind: "b".into(),
+                mean: 0.5,
+                hidden: true,
+            },
+        ];
+        assert_eq!(preferences.factor("a", "s", &hints, now), Some(1.8));
+        assert_eq!(preferences.factor("b", "s", &hints, now), None);
+        preferences.record("a", "s", Feedback::ShownNotPicked, now);
+        assert!(
+            preferences
+                .factor("a", "s", &hints, now)
                 .is_some_and(|f| f < 1.0)
         );
     }
@@ -111,12 +148,12 @@ mod tests {
         let now = Instant::now();
         let mut preferences = Preferences::default();
         preferences.record("a", "kitty|", Feedback::Dismissed, now);
-        assert_eq!(preferences.factor("a", "kitty|", now), None);
+        assert_eq!(preferences.factor("a", "kitty|", &[], now), None);
         assert!(
             preferences
-                .factor("a", "kitty|", now + DISMISS_HIDES_FOR)
+                .factor("a", "kitty|", &[], now + DISMISS_HIDES_FOR)
                 .is_some()
         );
-        assert_eq!(preferences.factor("a", "code|", now), Some(1.0));
+        assert_eq!(preferences.factor("a", "code|", &[], now), Some(1.0));
     }
 }

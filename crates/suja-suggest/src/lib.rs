@@ -18,7 +18,9 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 pub use cache::{SuggestionCache, screen_hash};
-pub use pack::{ContextPack, EnvVariable, Focus, PredictedAction, ScreenState, ValueState};
+pub use pack::{
+    ContextPack, EnvVariable, Focus, PredictedAction, PreferenceHint, ScreenState, ValueState,
+};
 pub use preferences::{Feedback, Preferences, screen_key};
 pub use rank::{MIN_SCORE, rank};
 pub use suggestion::{Source, Suggestion};
@@ -46,6 +48,7 @@ pub fn suggest(
         candidates(pack, vault_names),
         preferences,
         &screen_key(pack),
+        &pack.preference_hints,
         now,
     )
 }

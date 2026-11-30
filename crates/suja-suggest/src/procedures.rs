@@ -58,7 +58,7 @@ fn pill(prediction: &PredictedAction, project: Option<&str>) -> Option<Suggestio
         task,
         secrets: Vec::new(),
         source: Source::Procedure,
-        kind: format!("procedure.{name}"),
+        kind: prediction.action.clone(),
         score: prediction.probability * utility,
     })
 }

@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use crate::MAX_SUGGESTIONS;
+use crate::pack::PreferenceHint;
 use crate::preferences::Preferences;
 use crate::suggestion::Suggestion;
 
@@ -14,12 +15,13 @@ pub fn rank(
     candidates: Vec<Suggestion>,
     preferences: &Preferences,
     screen: &str,
+    hints: &[PreferenceHint],
     now: Instant,
 ) -> Vec<Suggestion> {
     let mut ranked: Vec<Suggestion> = candidates
         .into_iter()
         .filter_map(|mut suggestion| {
-            let factor = preferences.factor(&suggestion.kind, screen, now)?;
+            let factor = preferences.factor(&suggestion.kind, screen, hints, now)?;
             suggestion.score *= factor;
             (suggestion.score >= MIN_SCORE).then_some(suggestion)
         })
@@ -64,10 +66,11 @@ mod tests {
             candidate("d", 0.6),
             candidate("e", 0.45),
         ];
-        let labels: Vec<String> = rank(candidates, &Preferences::default(), "", Instant::now())
-            .into_iter()
-            .map(|s| s.label)
-            .collect();
+        let labels: Vec<String> =
+            rank(candidates, &Preferences::default(), "", &[], Instant::now())
+                .into_iter()
+                .map(|s| s.label)
+                .collect();
         assert_eq!(labels, ["b", "d", "a"]);
     }
 
@@ -82,6 +85,7 @@ mod tests {
             vec![candidate("high", 0.8), candidate("low", 0.6)],
             &preferences,
             "s",
+            &[],
             now,
         )
         .into_iter()

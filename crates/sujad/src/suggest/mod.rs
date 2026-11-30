@@ -1,6 +1,7 @@
 //! Makes the pills for one press of the hotkey: the rules at once, then the
 //! local model's order.
 
+mod engine;
 mod pack;
 mod vault;
 
@@ -62,8 +63,27 @@ impl Suggester {
             tracing::debug!("the focused window is fullscreen: no pills");
             return Prepared::Fullscreen;
         }
-        let pack = local_pack(focused.as_ref());
-        let vault_names = vault::vault_names().await;
+        let (engine_pack, vault_names) = tokio::join!(engine::engine_pack(), vault::vault_names());
+        let local = local_pack(focused.as_ref());
+        let pack = match engine_pack {
+            Some(engine_pack) => {
+                tracing::debug!(
+                    facts = engine_pack.facts.len(),
+                    screen_lines = engine_pack.screen_text.len(),
+                    predictions = engine_pack.predicted_next.len(),
+                    "context pack from the engine"
+                );
+                let mut pack = engine::from_engine(&engine_pack);
+                if pack.focus.is_none() {
+                    pack.focus = local.focus;
+                }
+                pack
+            }
+            None => {
+                tracing::debug!("no context pack from the engine: the focus only");
+                local
+            }
+        };
         let screen = screen_hash(&pack, &vault_names);
         let now = Instant::now();
         let cached = self
@@ -81,7 +101,13 @@ impl Suggester {
         }
         let candidates = suja_suggest::candidates(&pack, &vault_names);
         let pills = match self.preferences.lock() {
-            Ok(preferences) => rank(candidates, &preferences, &screen_key(&pack), now),
+            Ok(preferences) => rank(
+                candidates,
+                &preferences,
+                &screen_key(&pack),
+                &pack.preference_hints,
+                now,
+            ),
             Err(_) => Vec::new(),
         };
         Prepared::Ready(Box::new(Draft {
@@ -124,6 +150,18 @@ impl Suggester {
                 };
                 preferences.record(&pill.kind, &screen, feedback, now);
             }
+        }
+        for (index, pill) in shown.iter().enumerate() {
+            let choice = if Some(index) == chosen {
+                engine::Choice::Picked
+            } else {
+                engine::Choice::Ignored
+            };
+            tokio::spawn(engine::remember(
+                pill.kind.clone(),
+                pack.project_key.clone(),
+                choice,
+            ));
         }
         if let Ok(mut cache) = self.cache.lock() {
             cache.clear();

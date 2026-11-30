@@ -15,6 +15,7 @@ suja-speech = { workspace = true }
 suja-context = { workspace = true }
 suja-suggest = { workspace = true }
 secrets-protocol = { workspace = true }
+context-protocol = { workspace = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }
 crownos-config = { workspace = true }
 crownui-audio = { workspace = true }

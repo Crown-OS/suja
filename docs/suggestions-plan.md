@@ -368,6 +368,8 @@ For a focused secret file, the VCE reads the file itself for names only (docs/09
 
 Done when: after the scripted day, `predict_next` puts the repeated next step first, and `context_pack` returns in under 30 ms.
 
+Status of the suja side (2026-11-30): sujad asks the engine for `context_pack(800)` when the hotkey goes down, waits at most 80 ms, and else builds the pack from the focus. The engine's `uses_env_var` facts become the env variables only while an env file is focused or the engine sees `EnvMissingKeys`. Its preference means rank the pills until this session has its own record. A pick is sent as `picked`, the other pills as `ignored`, through `remember`. Procedure pills use the action symbol as their kind, so the engine learns from them by the same key. This needs crownos-visual-context-engine `signals-research` merged first. In a nested test, sujad reached the engine and read its pack. The engine saw nothing there, because the compositor gives the engine scope only to a root-owned binary.
+
 ### S1b. Redaction pipeline (must ship before S4)
 
 | Repo | Work |

@@ -20,6 +20,22 @@ pub struct ContextPack {
     pub recent_actions: Vec<String>,
     /// The next actions that the engine expects, most likely first.
     pub predicted_next: Vec<PredictedAction>,
+    /// What the engine learned from earlier picks, by suggestion kind.
+    pub preference_hints: Vec<PreferenceHint>,
+    /// The engine's key of the project, such as its root folder. Feedback
+    /// goes back with it.
+    pub project_key: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PreferenceHint {
+    /// A suggestion kind, such as `env_file.fill_from_secrets` or
+    /// `run_in_terminal(git push)`.
+    pub kind: String,
+    /// From 0 to 1: above 0.5 the user tends to pick it here.
+    pub mean: f32,
+    /// The user dismissed it here not long ago.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
