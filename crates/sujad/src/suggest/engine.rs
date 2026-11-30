@@ -282,4 +282,55 @@ mod tests {
         assert_eq!(pack.recent_actions, ["open(env)", "focus(code)"]);
         assert_eq!(pack.screen_lines, ["OPENAI_API_KEY=<empty>"]);
     }
+
+    /// A pack that crown-contextd made in a nested session, with a gedit
+    /// window on a `.env` file (paths made general).
+    const NESTED_PACK: &str = include_str!("../../tests/fixtures/engine_pack_env.json");
+
+    fn first_labels(vault: &[&str]) -> Vec<String> {
+        let engine_pack: EnginePack =
+            serde_json::from_str(NESTED_PACK).unwrap_or_else(|error| panic!("fixture: {error}"));
+        let pack = from_engine(&engine_pack);
+        let vault = vault.iter().map(|name| (*name).to_owned()).collect();
+        suja_suggest::suggest(
+            &pack,
+            &vault,
+            &suja_suggest::Preferences::default(),
+            std::time::Instant::now(),
+        )
+        .into_iter()
+        .map(|pill| pill.label)
+        .collect()
+    }
+
+    #[test]
+    fn a_real_engine_pack_gives_pills_that_name_the_keys() {
+        assert_eq!(
+            first_labels(&[]),
+            [
+                "Get Anthropic keys from the dashboard",
+                "Save 3 keys to Secrets"
+            ]
+        );
+        assert_eq!(
+            first_labels(&["ANTHROPIC_API_KEY", "GITHUB_TOKEN"]),
+            [
+                "Fill ANTHROPIC_API_KEY from Secrets",
+                "Save 2 keys to Secrets"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_real_engine_pack_gives_the_document_and_the_project() {
+        let engine_pack: EnginePack =
+            serde_json::from_str(NESTED_PACK).unwrap_or_else(|error| panic!("fixture: {error}"));
+        let pack = from_engine(&engine_pack);
+        assert_eq!(pack.document(), Some(".env"));
+        assert_eq!(
+            pack.focus.and_then(|focus| focus.project).as_deref(),
+            Some("project")
+        );
+        assert_eq!(pack.project_key.as_deref(), Some("/home/user/project"));
+    }
 }

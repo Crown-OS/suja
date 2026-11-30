@@ -111,7 +111,10 @@ fn get_from_dashboards(variables: &[&EnvVariable], place: &str) -> Suggestion {
                     unique.push(provider);
                 }
             }
-            format!("Get the {} keys from the dashboards", join_words(&unique))
+            match unique.as_slice() {
+                [only] => format!("Get {only} keys from the dashboard"),
+                _ => format!("Get {} keys", join_words(&unique)),
+            }
         }
         None => format!("Get {} from the dashboards", join_words(&names)),
     };
@@ -216,7 +219,7 @@ mod tests {
             labels,
             [
                 "Fill OPENAI_API_KEY from Secrets",
-                "Get the NVIDIA keys from the dashboards"
+                "Get NVIDIA keys from the dashboard"
             ]
         );
         assert_eq!(suggestions[1].secrets, ["NVIDIA_NIM_API_KEY"]);

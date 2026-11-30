@@ -1,0 +1,244 @@
+{
+  "context": {
+    "t": 1796015559300088,
+    "focus": {
+      "app": {
+        "app_key": "org.gnome.gedit",
+        "app_id": "org.gnome.gedit",
+        "name": "gedit"
+      },
+      "title": ".env (/home/user/project) - gedit",
+      "doc_key": "file:/home/user/project/.env",
+      "project": null
+    },
+    "activity": {
+      "label": "Other",
+      "confidence": 0.3,
+      "since": 1796015536746433
+    },
+    "episode": {
+      "id": 2,
+      "title": "org.test.Editor 1",
+      "confidence": 0.5
+    },
+    "recent_documents": [
+      "file:/home/user/project/.env",
+      "title:org.test.editor 1"
+    ],
+    "open_documents": 2,
+    "observing": true
+  },
+  "project": "/home/user/project",
+  "screen_states": [
+    "EnvMissingKeys"
+  ],
+  "predicted_next": [
+    {
+      "action": "switch_workspace",
+      "kind": "switch_workspace",
+      "probability": 0.08608713,
+      "source": "project"
+    },
+    {
+      "action": "focus(org.gnome.gedit)",
+      "kind": "focus",
+      "probability": 0.08584531,
+      "source": "project"
+    },
+    {
+      "action": "keybind(workspace)",
+      "kind": "keybind",
+      "probability": 0.08470375,
+      "source": "project"
+    },
+    {
+      "action": "open(env)",
+      "kind": "open",
+      "probability": 0.08317461,
+      "source": "project"
+    },
+    {
+      "action": "keybind(focus)",
+      "kind": "keybind",
+      "probability": 0.08315549,
+      "source": "project"
+    }
+  ],
+  "recent_actions": [
+    {
+      "action": "keybind(toggle-floating)",
+      "seconds_ago": 3
+    },
+    {
+      "action": "screen_state(EnvMissingKeys)",
+      "seconds_ago": 7
+    },
+    {
+      "action": "focus(org.gnome.gedit)",
+      "seconds_ago": 7
+    },
+    {
+      "action": "switch_workspace",
+      "seconds_ago": 7
+    },
+    {
+      "action": "keybind(workspace)",
+      "seconds_ago": 7
+    },
+    {
+      "action": "switch_workspace",
+      "seconds_ago": 11
+    },
+    {
+      "action": "keybind(workspace)",
+      "seconds_ago": 11
+    },
+    {
+      "action": "screen_state(EnvMissingKeys)",
+      "seconds_ago": 15
+    },
+    {
+      "action": "focus(org.gnome.gedit)",
+      "seconds_ago": 15
+    },
+    {
+      "action": "switch_workspace",
+      "seconds_ago": 15
+    },
+    {
+      "action": "keybind(workspace)",
+      "seconds_ago": 15
+    },
+    {
+      "action": "switch_workspace",
+      "seconds_ago": 19
+    },
+    {
+      "action": "open(env)",
+      "seconds_ago": 23
+    },
+    {
+      "action": "keybind(create-workspace)",
+      "seconds_ago": 19
+    },
+    {
+      "action": "screen_state(EnvMissingKeys)",
+      "seconds_ago": 23
+    },
+    {
+      "action": "focus(org.gnome.gedit)",
+      "seconds_ago": 23
+    },
+    {
+      "action": "keybind(focus)",
+      "seconds_ago": 23
+    },
+    {
+      "action": "focus(org.test.editor)",
+      "seconds_ago": 27
+    },
+    {
+      "action": "keybind(focus)",
+      "seconds_ago": 27
+    },
+    {
+      "action": "open(env)",
+      "seconds_ago": 56
+    },
+    {
+      "action": "command_result(cargo test, failed)",
+      "seconds_ago": 55
+    },
+    {
+      "action": "run_in_terminal(cargo test)",
+      "seconds_ago": 55
+    },
+    {
+      "action": "command_result(cargo test, ok)",
+      "seconds_ago": 55
+    },
+    {
+      "action": "run_in_terminal(cargo test)",
+      "seconds_ago": 55
+    },
+    {
+      "action": "screen_state(EnvMissingKeys)",
+      "seconds_ago": 56
+    },
+    {
+      "action": "focus(org.gnome.gedit)",
+      "seconds_ago": 56
+    }
+  ],
+  "facts": [
+    {
+      "predicate": "has_file",
+      "object": "/home/user/project/.env",
+      "value": null,
+      "confidence": 0.949999988079071,
+      "trust": "Trusted"
+    },
+    {
+      "predicate": "uses_env_var",
+      "object": "GITHUB_TOKEN",
+      "value": "set",
+      "confidence": 0.949999988079071,
+      "trust": "Trusted"
+    },
+    {
+      "predicate": "uses_env_var",
+      "object": "ANTHROPIC_API_KEY",
+      "value": "empty",
+      "confidence": 0.949999988079071,
+      "trust": "Trusted"
+    },
+    {
+      "predicate": "uses_env_var",
+      "object": "OPENAI_API_KEY",
+      "value": "set",
+      "confidence": 0.949999988079071,
+      "trust": "Trusted"
+    },
+    {
+      "predicate": "uses_env_var",
+      "object": "DB_PASSWORD",
+      "value": "set",
+      "confidence": 0.949999988079071,
+      "trust": "Trusted"
+    }
+  ],
+  "preferences": [],
+  "screen_text": [
+    {
+      "text": "GITHUB_TOKEN=<secret>",
+      "source": "key_file",
+      "trust": "Trusted"
+    },
+    {
+      "text": "ANTHROPIC_API_KEY=<empty>",
+      "source": "key_file",
+      "trust": "Trusted"
+    },
+    {
+      "text": "OPENAI_API_KEY=<secret>",
+      "source": "key_file",
+      "trust": "Trusted"
+    },
+    {
+      "text": "DB_PASSWORD=<secret>",
+      "source": "key_file",
+      "trust": "Trusted"
+    }
+  ],
+  "related": [
+    {
+      "segment_id": 1,
+      "title": ".env (/home/user/project) - gedit",
+      "doc_key": "file:/home/user/project/.env",
+      "seconds_ago": 8,
+      "score": 0.016393442,
+      "trust": "UntrustedScreen"
+    }
+  ],
+  "truncated": false
+}
