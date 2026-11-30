@@ -379,6 +379,8 @@ Status of the suja side (2026-11-30): sujad asks the engine for `context_pack(80
 | crownos-visual-context-engine | Use `crownos-redact` instead of its own detectors. |
 | suja | Run `redact_text` on the context pack and the task prompt before any model. The PreToolUse hook for the executor. |
 
+Status (2026-11-30): crownos-redact and `match_secrets` are built (crownos-8e, branch `redact` of crownos-secrets-manager). crownos-computer-use redacts for Suja's agents only (branch `redact-output`): a connection counts as Suja's when `/usr/bin/sujad` is an ancestor of its process. Titles, snapshots and `find` results are redacted, and element boxes are filled in screenshots. A secret file, a window with no readable text, and a browser tab that shows a secret are refused. Without the vault match, these agents get an error. Still open: OCR for windows with no tree text (through crown-context-inferd), notifications, and the full vault test below. suja needs no `redact_text` of its own yet, because the model gets no screen text.
+
 Tests: a corpus of real-format fake keys (OpenAI, Anthropic, NVIDIA, GitHub, AWS, JWT) shown in VS Code, a terminal and a browser page in a nested session. Each one must be filled in the screenshot and replaced in the snapshot. A test key stored in the vault with no known format must be caught by `match_secrets`. Lock the vault: the screenshot must fail, not leak. A benchmark of the pipeline on a 4K screenshot.
 
 Done when: no test value appears in any screenshot, snapshot, context pack, model request, agent transcript, VCE row or log.
