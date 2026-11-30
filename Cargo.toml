@@ -13,6 +13,7 @@ members = [
   "crates/suja-tools",
   "crates/suja-agent",
   "crates/suja-context",
+  "crates/suja-suggest",
   "crates/sujad",
   "crates/suja",
 ]
@@ -42,6 +43,7 @@ suja-model-llama = { path = "crates/suja-model-llama", default-features = false 
 suja-tools = { path = "crates/suja-tools" }
 suja-agent = { path = "crates/suja-agent" }
 suja-context = { path = "crates/suja-context" }
+suja-suggest = { path = "crates/suja-suggest" }
 
 crownos-ipc = { git = "https://github.com/crown-os/crownos-ipc" }
 secrets-core = { path = "../crownos-secrets-manager/crates/secrets-core" }

@@ -16,6 +16,9 @@ pub enum Request {
     Cancel,
     Say(String),
     Ask(String),
+    Suggest,
+    Choose(u32),
+    Dismiss,
 }
 
 pub struct Shared {
@@ -64,6 +67,18 @@ impl Handler for Dispatcher {
 
     fn ask(&mut self, text: String) {
         let _ = self.requests.send(Request::Ask(text));
+    }
+
+    fn suggest(&mut self) {
+        let _ = self.requests.send(Request::Suggest);
+    }
+
+    fn choose(&mut self, id: u32) {
+        let _ = self.requests.send(Request::Choose(id));
+    }
+
+    fn dismiss(&mut self) {
+        let _ = self.requests.send(Request::Dismiss);
     }
 
     fn status(&mut self) -> Result<Status, RemoteError> {
@@ -130,6 +145,9 @@ fn emit(server: &mut Server, event: Event) {
         Event::TurnFinished(e) => server.emit(e),
         Event::Failure(e) => server.emit(e),
         Event::HotkeyTapped(e) => server.emit(e),
+        Event::Suggestions(e) => server.emit(e),
+        Event::OverlayShow(e) => server.emit(e),
+        Event::OverlayHide(e) => server.emit(e),
     };
     if let Err(error) = result {
         tracing::debug!(%error, "event not delivered");

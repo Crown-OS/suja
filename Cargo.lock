@@ -2451,6 +2451,7 @@ dependencies = [
  "suja-agent",
  "suja-proto",
  "suja-router",
+ "suja-suggest",
  "suja-tools",
  "tokio",
  "tokio-util",
@@ -2600,6 +2601,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "suja-suggest"
+version = "0.1.0"
+dependencies = [
+ "ron 0.10.1",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "suja-tools"
 version = "0.1.0"
 dependencies = [
@@ -2628,6 +2641,7 @@ dependencies = [
  "pipewire",
  "ron 0.10.1",
  "rtrb",
+ "secrets-protocol",
  "serde",
  "serde_json",
  "suja-agent",
@@ -2636,6 +2650,7 @@ dependencies = [
  "suja-proto",
  "suja-router",
  "suja-speech",
+ "suja-suggest",
  "suja-tools",
  "tokio",
  "tokio-util",

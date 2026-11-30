@@ -14,6 +14,8 @@ use crate::audio::capture::{ListenHandle, SpeechEvent};
 use crate::hold::{HoldAction, HoldTracker, PressId};
 use crate::hotkey::HotkeyEvent;
 use crate::ipc::Request;
+use crate::overlay::{Outcome, Output, OverlaySession, Update};
+use crate::suggest::{Prepared, Suggester};
 use crate::tts_thread::{TtsEvent, TtsHandle};
 use crate::turn::TurnClock;
 
@@ -33,6 +35,7 @@ pub struct Outputs {
 pub struct Services {
     pub agent: Arc<Agent>,
     pub context: Arc<suja_context::Collector>,
+    pub suggester: Arc<Suggester>,
     pub listen: ListenHandle,
     pub tts: TtsHandle,
     pub tts_events: mpsc::UnboundedSender<TtsEvent>,
@@ -66,12 +69,16 @@ pub struct Orchestrator {
     hold_listening: bool,
     recording_due_sender: mpsc::UnboundedSender<PressId>,
     recording_due: mpsc::UnboundedReceiver<PressId>,
+    overlay: OverlaySession,
+    suggestion_sender: mpsc::UnboundedSender<(u64, Update)>,
+    suggestion_inbox: mpsc::UnboundedReceiver<(u64, Update)>,
 }
 
 impl Orchestrator {
     pub fn new(inputs: Inputs, outputs: Outputs, services: Services) -> Self {
         let (turn_events, turn_inbox) = mpsc::unbounded_channel();
         let (recording_due_sender, recording_due) = mpsc::unbounded_channel();
+        let (suggestion_sender, suggestion_inbox) = mpsc::unbounded_channel();
         Self {
             inputs,
             outputs,
@@ -87,6 +94,9 @@ impl Orchestrator {
             hold_listening: false,
             recording_due_sender,
             recording_due,
+            overlay: OverlaySession::default(),
+            suggestion_sender,
+            suggestion_inbox,
         }
     }
 
@@ -99,6 +109,11 @@ impl Orchestrator {
                 Some(press) = self.recording_due.recv() => {
                     if let Some(action) = self.hold.recording_due(press) {
                         self.on_hold_action(action);
+                    }
+                }
+                Some((job, update)) = self.suggestion_inbox.recv() => {
+                    if let Some(output) = self.overlay.update(job, update) {
+                        self.emit_overlay(output);
                     }
                 }
                 Some(event) = self.inputs.speech.recv() => self.on_speech(event).await,
@@ -144,7 +159,84 @@ impl Orchestrator {
                 }));
                 self.run_turn(text);
             }
+            Request::Suggest => self.start_suggestions(true),
+            Request::Choose(id) => {
+                if let Some((pill, outcome)) = self.overlay.choose(id) {
+                    self.emit_overlay(Output::Hide(suja_proto::OverlayClosed::Chosen));
+                    self.learn(&outcome);
+                    self.start_task(pill);
+                }
+            }
+            Request::Dismiss => {
+                if let Some(outcome) = self.overlay.dismiss() {
+                    self.emit_overlay(Output::Hide(suja_proto::OverlayClosed::Dismissed));
+                    self.learn(&outcome);
+                }
+            }
         }
+    }
+
+    /// Starts the pills of a press. They show only after a tap, or at once
+    /// when `announce` is set for the command line.
+    fn start_suggestions(&mut self, announce: bool) {
+        let (job, cancel) = self.overlay.begin(announce);
+        let suggester = self.services.suggester.clone();
+        let updates = self.suggestion_sender.clone();
+        tokio::spawn(async move {
+            let draft = match suggester.prepare().await {
+                Prepared::Fullscreen => {
+                    let _ = updates.send((job, Update::Fullscreen));
+                    return;
+                }
+                Prepared::Ready(draft) => draft,
+            };
+            let done = suggester.is_final(&draft);
+            let _ = updates.send((
+                job,
+                Update::Draft {
+                    pack: Box::new(draft.pack.clone()),
+                    pills: draft.pills.clone(),
+                    done,
+                },
+            ));
+            if done {
+                return;
+            }
+            tokio::select! {
+                pills = suggester.refine(draft, cancel.clone()) => {
+                    let _ = updates.send((job, Update::Refined(pills)));
+                }
+                () = cancel.cancelled() => {}
+            }
+        });
+    }
+
+    fn emit_overlay(&self, output: Output) {
+        match output {
+            Output::Show { items, loading } => {
+                self.emit(Event::OverlayShow(protocol::OverlayShow {}));
+                self.emit(Event::Suggestions(protocol::Suggestions { items, loading }));
+            }
+            Output::Pills { items, loading } => {
+                self.emit(Event::Suggestions(protocol::Suggestions { items, loading }));
+            }
+            Output::Hide(reason) => self.emit(Event::OverlayHide(protocol::OverlayHide { reason })),
+        }
+    }
+
+    fn learn(&self, outcome: &Outcome) {
+        self.services
+            .suggester
+            .feedback(&outcome.pack, &outcome.shown, outcome.chosen);
+    }
+
+    /// Agent tasks run in the agent workspace, which milestone S4 adds. Until
+    /// then the choice is only logged and reported.
+    fn start_task(&self, pill: suja_suggest::Suggestion) {
+        tracing::info!(label = %pill.label, kind = %pill.kind, secrets = ?pill.secrets, "task chosen");
+        self.emit(Event::Failure(protocol::Failure {
+            message: format!("Agent tasks are not available yet: {}", pill.label),
+        }));
     }
 
     fn on_hotkey(&mut self, event: HotkeyEvent) -> Result<()> {
@@ -154,9 +246,19 @@ impl Orchestrator {
                 tracing::info!(keys, "the compositor assigned the hotkey");
                 return Ok(());
             }
-            HotkeyEvent::Pressed => self.hold.pressed(now),
+            HotkeyEvent::Pressed => {
+                if !self.overlay.is_shown() {
+                    self.start_suggestions(false);
+                }
+                self.hold.pressed(now)
+            }
             HotkeyEvent::Released => self.hold.released(now).into_iter().collect(),
-            HotkeyEvent::Cancelled => self.hold.cancelled().into_iter().collect(),
+            HotkeyEvent::Cancelled => {
+                if !self.overlay.is_shown() {
+                    self.overlay.cancel_work();
+                }
+                self.hold.cancelled().into_iter().collect()
+            }
             HotkeyEvent::Lost(reason) => bail!("lost the connection to the compositor: {reason}"),
         };
         for action in actions {
@@ -174,8 +276,19 @@ impl Orchestrator {
                     let _ = due.send(press);
                 });
             }
-            HoldAction::Tap => self.emit(Event::HotkeyTapped(protocol::HotkeyTapped {})),
+            HoldAction::Tap => {
+                self.emit(Event::HotkeyTapped(protocol::HotkeyTapped {}));
+                if let Some((output, outcome)) = self.overlay.tap() {
+                    self.emit_overlay(output);
+                    if let Some(outcome) = outcome {
+                        self.learn(&outcome);
+                    }
+                }
+            }
             HoldAction::StartRecording => {
+                if let Some(output) = self.overlay.hold() {
+                    self.emit_overlay(output);
+                }
                 if self.state != AssistantState::Listening {
                     self.start_listening();
                     self.hold_listening = true;

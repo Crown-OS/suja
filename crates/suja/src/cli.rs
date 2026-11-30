@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use crownos_ipc::adapter::tokio::AsyncClient;
-use suja_proto::protocol;
+use suja_proto::protocol::{self, Event};
 
-use crate::output::print_event;
+use crate::output::{print_event, print_pills};
+
+const SUGGEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Parser)]
 #[command(name = "suja", about = "Talk to the suja voice assistant daemon")]
@@ -26,6 +28,12 @@ enum Command {
     Status,
     #[command(about = "Stream daemon events to stdout")]
     Watch,
+    #[command(about = "Show the pills for the screen as it is now")]
+    Suggest,
+    #[command(about = "Start the task of pill N of the open overlay")]
+    Choose { number: u32 },
+    #[command(about = "Close the overlay")]
+    Dismiss,
     #[cfg(feature = "local")]
     #[command(about = "Text chat with the local model, no daemon needed")]
     Chat {
@@ -40,6 +48,17 @@ enum Command {
     #[cfg(feature = "local")]
     #[command(about = "Score tool selection on a RON case file")]
     Eval {
+        /// A GGUF file for the base model.
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        /// A RON file like the `model` section of suja.ron: base, base_fallback, experts.
+        #[arg(long)]
+        models: Option<std::path::PathBuf>,
+        cases: std::path::PathBuf,
+    },
+    #[cfg(feature = "local")]
+    #[command(about = "Score the suggestion pills with the local model on a RON case file")]
+    EvalSuggestions {
         /// A GGUF file for the base model.
         #[arg(long)]
         model: Option<std::path::PathBuf>,
@@ -77,6 +96,14 @@ impl Cli {
                 let agent = crate::local::load_agent(model.as_deref(), models.as_deref()).await?;
                 return crate::local::eval(&agent, cases).await;
             }
+            Command::EvalSuggestions {
+                model,
+                models,
+                cases,
+            } => {
+                let loaded = crate::local::load(model.as_deref(), models.as_deref()).await?;
+                return crate::local::eval_suggestions(&loaded, cases).await;
+            }
             _ => {}
         }
         let mut client = connect()?;
@@ -103,8 +130,14 @@ impl Cli {
                 Ok(())
             }
             Command::Watch => watch(client).await,
+            Command::Suggest => suggest(client).await,
+            Command::Choose { number } => {
+                let id = number.saturating_sub(1);
+                notify(&mut client, &protocol::choose { id }).await
+            }
+            Command::Dismiss => notify(&mut client, &protocol::dismiss {}).await,
             #[cfg(feature = "local")]
-            Command::Chat { .. } | Command::Eval { .. } => Ok(()),
+            Command::Chat { .. } | Command::Eval { .. } | Command::EvalSuggestions { .. } => Ok(()),
         }
     }
 }
@@ -131,6 +164,9 @@ async fn watch(mut client: AsyncClient) -> Result<()> {
     client.subscribe::<protocol::ToolResult>().await?;
     client.subscribe::<protocol::TurnFinished>().await?;
     client.subscribe::<protocol::Failure>().await?;
+    client.subscribe::<protocol::Suggestions>().await?;
+    client.subscribe::<protocol::OverlayShow>().await?;
+    client.subscribe::<protocol::OverlayHide>().await?;
     loop {
         while let Some(message) = client.client_mut().next_event_raw() {
             if let Some(event) = suja_proto::decode_event(&message) {
@@ -142,4 +178,31 @@ async fn watch(mut client: AsyncClient) -> Result<()> {
         }
         client.pump().await?;
     }
+}
+
+/// Asks for the pills of the screen and prints them once the model is done.
+async fn suggest(mut client: AsyncClient) -> Result<()> {
+    client.subscribe::<protocol::Suggestions>().await?;
+    client
+        .notify::<protocol::suggest>(&protocol::suggest {}, Vec::new())
+        .await?;
+    let wait = async {
+        loop {
+            while let Some(message) = client.client_mut().next_event_raw() {
+                if let Some(Event::Suggestions(pills)) = suja_proto::decode_event(&message)
+                    && !pills.loading
+                {
+                    print_pills(&mut std::io::stdout().lock(), &pills.items, false)?;
+                    return Ok(());
+                }
+            }
+            if client.client().is_closed() {
+                anyhow::bail!("sujad closed the connection");
+            }
+            client.pump().await?;
+        }
+    };
+    tokio::time::timeout(SUGGEST_TIMEOUT, wait)
+        .await
+        .context("sujad did not answer in time")?
 }

@@ -4,6 +4,8 @@ mod hold;
 mod hotkey;
 mod ipc;
 mod orchestrator;
+mod overlay;
+mod suggest;
 mod tts_thread;
 mod turn;
 
@@ -25,6 +27,7 @@ use crate::audio::playback::Player;
 use crate::config::Config;
 use crate::ipc::{IpcServer, Shared};
 use crate::orchestrator::{Inputs, Orchestrator, Outputs, Services};
+use crate::suggest::Suggester;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -40,6 +43,7 @@ async fn main() -> Result<()> {
         .await
         .context("load the language models")?;
     tracing::info!(models = %models.description, "language models ready");
+    let base_model = models.base.clone();
     let agent = Arc::new(Agent::new(models.base, models.experts, registry));
 
     let paths = ModelPaths::discover(&config.stt_model_dir, &config.tts.model_dir)
@@ -64,6 +68,11 @@ async fn main() -> Result<()> {
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (state_tx, state_rx) = watch::channel(AssistantState::Idle);
     let context_tokens = Arc::new(AtomicU32::new(0));
+    let context = Arc::new(suja_context::Collector::start(Duration::from_millis(200)));
+    let suggester = Arc::new(Suggester::new(
+        config.suggestions.model_order.then_some(base_model),
+        context.clone(),
+    ));
     let ipc = IpcServer::bind(
         Shared {
             state: state_rx,
@@ -88,7 +97,8 @@ async fn main() -> Result<()> {
         },
         Services {
             agent,
-            context: Arc::new(suja_context::Collector::start(Duration::from_millis(200))),
+            context,
+            suggester,
             listen,
             tts,
             tts_events: tts_events_tx,

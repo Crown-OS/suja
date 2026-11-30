@@ -1,0 +1,19 @@
+[package]
+name = "suja-suggest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The suggested actions that suja shows when the user taps the hotkey"
+
+[dependencies]
+suja-model = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ron = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[lints]
+workspace = true

@@ -60,8 +60,13 @@ impl Collector {
         Self { focus, budget }
     }
 
+    /// The focused window, with no wait.
+    pub fn focused(&self) -> Option<FocusedWindow> {
+        self.focus.as_ref().and_then(FocusWatcher::current)
+    }
+
     pub async fn snapshot(&self) -> ScreenContext {
-        let focused = self.focus.as_ref().and_then(FocusWatcher::current);
+        let focused = self.focused();
         let (selection, clipboard_preview) = tokio::join!(
             selection::primary_selection(self.budget),
             clipboard::latest_preview(self.budget),

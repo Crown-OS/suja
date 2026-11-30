@@ -22,6 +22,16 @@ pub struct Config {
     pub allowed_commands: Option<Vec<String>>,
     pub idle_reset_seconds: u64,
     pub min_free_vram_mib: u64,
+    pub suggestions: SuggestionsConfig,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SuggestionsConfig {
+    /// Lets the base model change the order of the pills. Off by default:
+    /// until the model sees redacted screen text, it orders worse than the
+    /// rules, and on a CPU it takes seconds (see docs/suggestions-plan.md §2.6).
+    pub model_order: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -47,6 +57,7 @@ impl Default for Config {
             allowed_commands: None,
             idle_reset_seconds: 180,
             min_free_vram_mib: 4500,
+            suggestions: SuggestionsConfig::default(),
         }
     }
 }

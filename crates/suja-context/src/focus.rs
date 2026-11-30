@@ -11,7 +11,7 @@ use crownos_protocols::context::v1::client::crownos_context_window_v1::{
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child};
 
 use crate::error::ContextError;
 
@@ -23,6 +23,19 @@ const CONTEXT_MANAGER_VERSION: u32 = 2;
 pub struct FocusedWindow {
     pub app_id: String,
     pub title: String,
+    pub fullscreen: bool,
+    /// A password field is active, a private-browsing or exclusion rule
+    /// matched, or the app or the context engine asked to keep it private.
+    pub sensitive: bool,
+}
+
+const FULLSCREEN: u32 = 1;
+
+fn bits<T: Into<u32>>(value: WEnum<T>) -> u32 {
+    match value {
+        WEnum::Value(flags) => flags.into(),
+        WEnum::Unknown(bits) => bits,
+    }
 }
 
 /// The window description that the compositor sends before `done`.
@@ -160,6 +173,12 @@ impl Dispatch<CrownosContextWindowV1, PendingWindow> for Windows {
         match event {
             Event::AppId { app_id } => pending.update(|record| record.app_id = app_id),
             Event::Title { title } => pending.update(|record| record.title = title),
+            Event::State { state } => {
+                pending.update(|record| record.fullscreen = bits(state) & FULLSCREEN != 0);
+            }
+            Event::Sensitivity { sensitivity } => {
+                pending.update(|record| record.sensitive = bits(sensitivity) != 0);
+            }
             Event::Done => {
                 windows.open.insert(window.id(), pending.snapshot());
             }

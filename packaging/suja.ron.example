@@ -58,4 +58,10 @@
     // Override the shell allow list if you like.
     allowed_commands: None,
     idle_reset_seconds: 180,
+    // The pills that a tap of the hotkey shows.
+    suggestions: (
+        // Let the base model order the pills. It sees no screen text yet,
+        // and on a CPU it takes seconds, so it is off.
+        model_order: false,
+    ),
 )

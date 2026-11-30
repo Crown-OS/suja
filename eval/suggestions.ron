@@ -1,0 +1,160 @@
+// Suggestions eval for the S2 gate. Each case is the context pack of one
+// screen and the kind of pill that must come first, or Nothing when no pill
+// must show. `vault` holds the names in the secrets manager.
+(
+    gate: 0.9,
+    cases: [
+        (
+            name: "env with empty keys, one in the vault",
+            pack: (
+                focus: Some((app_id: "code", title: ".env - app - Visual Studio Code", document: Some(".env"), project: Some("app"))),
+                env_variables: [
+                    (name: "NVIDIA_NIM_API_KEY", value: Empty),
+                    (name: "OPENAI_API_KEY", value: Empty),
+                    (name: "PORT", value: Set),
+                ],
+            ),
+            vault: ["OPENAI_API_KEY"],
+            expect: First("env_file.fill_from_secrets"),
+        ),
+        (
+            name: "env with empty keys, none in the vault",
+            pack: (
+                focus: Some((app_id: "code", title: ".env - app - Visual Studio Code", document: Some(".env"), project: Some("app"))),
+                env_variables: [
+                    (name: "NVIDIA_NIM_API_KEY", value: Empty),
+                    (name: "OPENAI_API_KEY", value: Empty),
+                ],
+            ),
+            expect: First("env_file.get_from_dashboards"),
+        ),
+        (
+            name: "env with keys written in it",
+            pack: (
+                focus: Some((app_id: "code", title: ".env.local - web - Visual Studio Code", document: Some(".env.local"), project: Some("web"))),
+                env_variables: [
+                    (name: "ANTHROPIC_API_KEY", value: Set),
+                    (name: "DEBUG", value: Set),
+                ],
+            ),
+            expect: First("env_file.save_to_secrets"),
+        ),
+        (
+            name: "env without the engine",
+            pack: (
+                focus: Some((app_id: "dev.zed.Zed", title: "app — .env", document: Some(".env"))),
+            ),
+            expect: First("env_file.fill_from_secrets"),
+        ),
+        (
+            name: "env with only plain settings",
+            pack: (
+                focus: Some((app_id: "code", title: ".env - app - Visual Studio Code", document: Some(".env"), project: Some("app"))),
+                env_variables: [(name: "PORT", value: Set), (name: "LOG_LEVEL", value: Empty)],
+            ),
+            expect: Nothing,
+        ),
+        (
+            name: "rust error in a terminal",
+            pack: (
+                focus: Some((app_id: "kitty", title: "cargo build", project: Some("suja"))),
+                screen_lines: ["$ cargo build", "   Compiling suja v0.1.0", "error[E0425]: cannot find value `pack` in this scope"],
+            ),
+            expect: First("terminal.fix_error"),
+        ),
+        (
+            name: "python traceback in a terminal",
+            pack: (
+                focus: Some((app_id: "foot", title: "python app.py")),
+                screen_lines: ["$ python app.py", "Traceback (most recent call last):", "KeyError: 'id'"],
+            ),
+            expect: First("terminal.fix_error"),
+        ),
+        (
+            name: "a clean terminal",
+            pack: (
+                focus: Some((app_id: "kitty", title: "~")),
+                screen_lines: ["$ ls", "Cargo.toml  README.md  src"],
+            ),
+            expect: Nothing,
+        ),
+        (
+            name: "build failed in the editor",
+            pack: (
+                focus: Some((app_id: "code", title: "main.rs - suja - Visual Studio Code", document: Some("main.rs"), project: Some("suja"))),
+                screen_states: [BuildFailed],
+            ),
+            expect: First("terminal.fix_error"),
+        ),
+        (
+            name: "merge conflict in the editor",
+            pack: (
+                focus: Some((app_id: "code", title: "lib.rs - suja - Visual Studio Code", document: Some("lib.rs"), project: Some("suja"))),
+                screen_lines: ["<<<<<<< HEAD", "pub mod focus;", "=======", "pub mod watch;", ">>>>>>> feature"],
+            ),
+            expect: First("editor.resolve_conflict"),
+        ),
+        (
+            name: "pull request page",
+            pack: (
+                focus: Some((app_id: "firefox", title: "Add the overlay by someone · Pull Request #12 · crown-os/suja", url: Some("https://github.com/crown-os/suja/pull/12"))),
+            ),
+            expect: First("browser.review_pull_request"),
+        ),
+        (
+            name: "push after commit, from the engine",
+            pack: (
+                focus: Some((app_id: "kitty", title: "git", project: Some("suja"))),
+                screen_lines: ["$ git commit -s -m \"Add suggestions\"", "[main 1a2b3c4] Add suggestions"],
+                predicted_next: [(action: "run_in_terminal(git push)", probability: 0.7), (action: "visit(github.com)", probability: 0.2)],
+            ),
+            expect: First("procedure.run_in_terminal"),
+        ),
+        (
+            name: "a failed build outranks the usual push",
+            pack: (
+                focus: Some((app_id: "kitty", title: "cargo build", project: Some("suja"))),
+                screen_lines: ["$ cargo build", "error[E0308]: mismatched types"],
+                predicted_next: [(action: "run_in_terminal(git push)", probability: 0.8)],
+            ),
+            expect: First("terminal.fix_error"),
+        ),
+        (
+            name: "keys in the vault and keys on a dashboard",
+            pack: (
+                focus: Some((app_id: "code", title: ".env - api - Visual Studio Code", document: Some(".env"), project: Some("api"))),
+                env_variables: [
+                    (name: "ANTHROPIC_API_KEY", value: Empty),
+                    (name: "HF_TOKEN", value: Empty),
+                    (name: "GITHUB_TOKEN", value: Set),
+                ],
+            ),
+            vault: ["ANTHROPIC_API_KEY"],
+            expect: First("env_file.fill_from_secrets"),
+        ),
+        (
+            name: "a weak guess makes no pill",
+            pack: (
+                focus: Some((app_id: "firefox", title: "News")),
+                predicted_next: [(action: "visit(github.com)", probability: 0.2)],
+            ),
+            expect: Nothing,
+        ),
+        (
+            name: "context symbols are not pills",
+            pack: (
+                focus: Some((app_id: "code", title: "notes.md - docs - Visual Studio Code", document: Some("notes.md"))),
+                predicted_next: [(action: "type_burst", probability: 0.9), (action: "copy", probability: 0.5)],
+            ),
+            expect: Nothing,
+        ),
+        (
+            name: "an unknown engine state is ignored",
+            pack: (
+                focus: Some((app_id: "code", title: "a.rs - x - Visual Studio Code", document: Some("a.rs"))),
+                screen_states: [Other],
+            ),
+            expect: Nothing,
+        ),
+    ],
+)

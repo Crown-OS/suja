@@ -12,3 +12,9 @@ Plan for suggestions and agent tasks: docs/suggestions-plan.md
 - [~] M7 Packaging: PKGBUILD, sujad.service, suja-models.service, fetch-models.sh, suja.ron.example written; makepkg and a release build not run
 - [~] M8 Model layer: `ChatModel` seam; llama.cpp, OpenAI-compatible, Claude API, Claude Code and Codex backends; base-to-expert handoff; keys from crownos-secretsd. Unit and fake-server tests pass on CPU. Not done: CUDA build and the eval gate on the GPU, a live LM Studio base, a real Claude API and `claude -p` turn
 - [ ] S0 to S6 Suggestions, overlay, agent tasks, redaction and the guard: see docs/suggestions-plan.md
+  - [x] S0 Focus through crownos_context_v1, secret names in the VCE
+  - [x] S2 `suja-suggest`, the overlay state in sujad, `suja suggest`, `eval/suggestions.ron`
+  - [ ] S2 GPU time of the model order (the build host GPU was full)
+  - [ ] S1, S1b, V7: the crownos-8e session builds the VCE part and crownos-redact
+  - [ ] S1b crownos-computer-use redaction, suja `redact_text` on the pack
+  - [ ] S3 overlay, S4 tasks, S5 secrets flows, S6 release

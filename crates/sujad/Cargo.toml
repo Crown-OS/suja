@@ -9,10 +9,12 @@ description = "suja voice assistant daemon"
 suja-proto = { workspace = true }
 suja-agent = { workspace = true }
 suja-model = { workspace = true }
-suja-router = { workspace = true, features = ["llama"] }
+suja-router = { workspace = true }
 suja-tools = { workspace = true }
 suja-speech = { workspace = true }
 suja-context = { workspace = true }
+suja-suggest = { workspace = true }
+secrets-protocol = { workspace = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }
 crownos-config = { workspace = true }
 crownui-audio = { workspace = true }
@@ -32,7 +34,9 @@ dirs = { workspace = true }
 
 [features]
 default = ["cuda"]
-cuda = ["suja-router/cuda"]
+# The local base model. Without it, sujad needs a remote base model.
+llama = ["suja-router/llama"]
+cuda = ["llama", "suja-router/cuda"]
 
 [lints]
 workspace = true

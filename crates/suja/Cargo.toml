@@ -7,10 +7,11 @@ description = "suja voice assistant command line"
 
 [dependencies]
 suja-proto = { workspace = true }
+suja-suggest = { workspace = true, optional = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }
 anyhow = { workspace = true }
 clap = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util", "time"] }
 suja-agent = { workspace = true, optional = true }
 suja-router = { workspace = true, optional = true }
 suja-tools = { workspace = true, optional = true }
@@ -21,7 +22,7 @@ tracing-subscriber = { workspace = true, optional = true }
 
 [features]
 default = []
-local = ["dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
+local = ["dep:suja-suggest", "dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
 llama = ["local", "suja-router/llama"]
 cuda = ["llama", "suja-router/cuda"]
 

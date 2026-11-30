@@ -4,10 +4,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use suja_agent::Agent;
-use suja_router::{BackendConfig, LlamaConfig, ModelConfig, load_models, ron_options};
+use suja_router::{
+    BackendConfig, LlamaConfig, LoadedModels, ModelConfig, load_models, ron_options,
+};
 use suja_tools::{Registry, ToolSettings};
 
-pub async fn load_agent(model: Option<&Path>, models: Option<&Path>) -> Result<Agent> {
+/// The models of `models` (a RON file like the `model` section of suja.ron),
+/// with `model` as the base model when it is given.
+pub async fn load(model: Option<&Path>, models: Option<&Path>) -> Result<LoadedModels> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
@@ -31,6 +35,11 @@ pub async fn load_agent(model: Option<&Path>, models: Option<&Path>) -> Result<A
         started.elapsed().as_secs_f32(),
         loaded.description
     );
+    Ok(loaded)
+}
+
+pub async fn load_agent(model: Option<&Path>, models: Option<&Path>) -> Result<Agent> {
+    let loaded = load(model, models).await?;
     let registry = Arc::new(Registry::with_defaults(&ToolSettings::default()));
     Ok(Agent::new(loaded.base, loaded.experts, registry))
 }

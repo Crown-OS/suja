@@ -179,6 +179,14 @@ Three sources, merged and ranked by preference memory, at most three shown:
 | Rule and procedure pills shown | at once |
 | Model pills (first token 70-200 ms, ~60 tokens) | under 700 ms after release, they fade in |
 
+**Built in S2, and what the eval showed (2026-11-30).** `eval/suggestions.ron` has 17 screens. The rules and the predictions alone pass all of them (`cargo test -p suja-suggest`). The local model, Qwen3-4B on the CPU, was asked for the order of the pills (`suja eval-suggestions`):
+
+- When it could write pills of its own, it mostly wrote near-copies of the rule pills ("Fix error" under "Explain and fix this error"), and it made a pill for a screen that must have none. Model pills are therefore gone: the model only gives the order of the candidates, in a tool call of about 10 tokens.
+- It put "Run git push" above "Explain and fix this error". It sees the labels but not the screen text, because screen text waits for the redaction pipeline (S1b). The rules know more than the model does.
+- On the CPU, one call took 3 to 16 s. The GPU of the build host was full, so the GPU time is not measured yet.
+
+So the model order is off by default (`suggestions: (model_order: false)` in `suja.ron`), and the pills come from the rules and the predictions in under 5 ms. The model runs only when there are two or more pills to order. Turn it on again when the pack holds redacted screen text, and when the eval shows that the model orders better than the scores. A pill that shows never moves, so a number key always picks the pill that the user sees: later pills fill only free slots.
+
 ### 2.7 The overlay
 
 A new binary `suja-overlay` in the suja workspace (crate `crates/suja-overlay`), built on crownui:
@@ -380,6 +388,8 @@ Done when: no test value appears in any screenshot, snapshot, context pack, mode
 | suja | `suja-suggest`: rules, procedures, model with grammar, ranking, cache. Start on `pressed`, cancel on hold. New IPC events and requests. `suja suggest` CLI prints the pills for the screen as it is now. `eval/suggestions.ron`: fixtures of context packs with the expected best pill, gated like `eval/toolcalls.ron`. |
 
 Done when: the eval passes its gate, and model pills arrive under 700 ms after release on the GPU.
+
+Status (2026-11-30): done, except the GPU time (see §2.6). The context pack comes from sujad (focus only) until the VCE serves `context_pack`, and the env-file rule then offers "Fill this file's keys from Secrets". A chosen pill is only logged until S4. Nested test: `suja suggest` gives the env-file and pull-request pills for those windows, nothing for an ordinary file, and nothing for a fullscreen window.
 
 ### S3. Overlay
 

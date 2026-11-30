@@ -18,8 +18,9 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 | `suja-tools` | the nine tools and their allow lists |
 | `suja-speech` | sherpa-onnx wrappers: VAD, streaming recognizer, synthesizers, sentence chunker |
 | `suja-context` | focused window, clipboard and primary selection as text |
+| `suja-suggest` | the pills that a tap of the hotkey shows: rules, predictions, preferences, ranking and the model order |
 | `sujad` | the daemon: hotkey, capture, playback, orchestration, IPC |
-| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, and with `--features local` (remote backends), `llama` (adds llama.cpp on the CPU) or `cuda` `chat`, `eval` |
+| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, `suggest`, `choose`, `dismiss`, and with `--features local` (remote backends), `llama` (adds llama.cpp on the CPU) or `cuda` `chat`, `eval`, `eval-suggestions` |
 
 ## Models
 
@@ -61,6 +62,8 @@ cargo build --release
 cargo run --release -p sujad            # needs ~3.6 GiB of free VRAM
 suja watch                              # events in another terminal
 suja ask "how much disk space is free"  # a turn from typed text
+suja suggest                            # the pills a tap of the hotkey shows now
+suja choose 1                           # pick pill 1 of the open overlay
 ```
 
 The hotkey is `Super` by default. sujad asks crownpositor for it through `crownos_keybind_v1`, and the user can change it in Settings > Keybinds > Applications.

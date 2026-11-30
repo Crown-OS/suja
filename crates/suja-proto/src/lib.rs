@@ -1,9 +1,11 @@
 mod events;
 mod state;
+mod suggestions;
 mod turn;
 
 pub use events::decode_event;
 pub use state::{AssistantState, Status};
+pub use suggestions::{OverlayClosed, SuggestionItem, SuggestionSource};
 pub use turn::TurnTimings;
 
 crownos_ipc::protocol! {
@@ -15,6 +17,13 @@ crownos_ipc::protocol! {
         notify say(text: String);
         notify ask(text: String);
         fn status() -> Status;
+        /// Makes the pills for the screen as it is now, without the overlay,
+        /// and sends them as `Suggestions` events.
+        notify suggest();
+        /// Starts the task of pill `id` of the last tap.
+        notify choose(id: u32);
+        /// Closes the overlay with no task.
+        notify dismiss();
 
         event StateChanged { state: AssistantState };
         event MicLevel { level: f32 };
@@ -26,5 +35,9 @@ crownos_ipc::protocol! {
         event TurnFinished { timings: TurnTimings };
         event Failure { message: String };
         event HotkeyTapped {};
+        /// The pills of this tap. More can follow while `loading` is true.
+        event Suggestions { items: Vec<SuggestionItem>, loading: bool };
+        event OverlayShow {};
+        event OverlayHide { reason: OverlayClosed };
     }
 }
