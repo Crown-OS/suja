@@ -16,7 +16,7 @@ Plan for suggestions and agent tasks: docs/suggestions-plan.md
   - [x] S2 `suja-suggest`, the overlay state in sujad, `suja suggest`, `eval/suggestions.ron`
   - [ ] S2 GPU time of the model order (the build host GPU was full)
   - [x] S1 suja side: sujad reads `context_pack` (80 ms limit, focus-only fallback) and sends picks to `remember`
-  - [ ] S1 nested test with a root-owned crown-contextd (the compositor gives the engine scope only then)
+  - [x] S1 nested test with the real engine: a focused `.env` gives pills that name its keys, and no value reaches sujad
   - [x] S1b crownos-computer-use redaction for Suja's agents (branch `redact-output`, b98d6f2)
   - [ ] S1b OCR for windows with no tree text, notifications, full nested test with a vault
   - [x] S3 `suja-overlay`, `suja tap`, nested test

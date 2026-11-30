@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use context_protocol::{
-    AssertionSource, ContextPack as EnginePack, MemoryAssertion, MemoryKind, PackFact, context,
+    AssertionSource, ContextPack as EnginePack, MemoryAssertion, MemoryKind, PackFact, PackLine,
+    Trust, context,
 };
 use crownos_ipc::adapter::tokio::AsyncClient;
 use suja_suggest::{
@@ -19,6 +20,10 @@ const PACK_BUDGET_TOKENS: u32 = 800;
 const PACK_TIMEOUT: Duration = Duration::from_millis(80);
 const REMEMBER_TIMEOUT: Duration = Duration::from_secs(2);
 const ENV_VARIABLE_FACT: &str = "uses_env_var";
+/// Screen text that the engine read from a focused key file, names only.
+const KEY_FILE_SOURCE: &str = "key_file";
+const EMPTY_MARK: &str = "<empty>";
+const SECRET_MARK: &str = "<secret>";
 
 /// The engine's pack, or `None` when it is not running, has not granted
 /// suja the context, or is late.
@@ -73,6 +78,41 @@ fn env_variable(fact: &PackFact) -> Option<EnvVariable> {
     })
 }
 
+/// A line `NAME=<empty>` or `NAME=<secret>` that the engine read from the
+/// focused key file. The engine writes the facts only when the segment
+/// closes, so these lines are the variables of the file open now.
+fn key_file_variable(line: &PackLine) -> Option<EnvVariable> {
+    if line.source != KEY_FILE_SOURCE || line.trust != Trust::Trusted {
+        return None;
+    }
+    let (name, mark) = line.text.split_once('=')?;
+    let value = match mark.trim() {
+        EMPTY_MARK => ValueState::Empty,
+        SECRET_MARK => ValueState::Set,
+        _ => return None,
+    };
+    Some(EnvVariable {
+        name: name.trim().to_owned(),
+        value,
+    })
+}
+
+/// The variables of the focused env file: the key file lines first, then
+/// the facts for names the lines do not have.
+fn env_variables(pack: &EnginePack) -> Vec<EnvVariable> {
+    let mut variables: Vec<EnvVariable> = pack
+        .screen_text
+        .iter()
+        .filter_map(key_file_variable)
+        .collect();
+    for variable in pack.facts.iter().filter_map(env_variable) {
+        if !variables.iter().any(|known| known.name == variable.name) {
+            variables.push(variable);
+        }
+    }
+    variables
+}
+
 fn focus(pack: &EnginePack) -> Option<Focus> {
     let focus = pack.context.focus.as_ref()?;
     let (scheme, key) = focus.doc_key.split_once(':').unwrap_or(("", ""));
@@ -117,7 +157,7 @@ pub fn from_engine(pack: &EnginePack) -> ContextPack {
             .map(|line| line.text.clone())
             .collect(),
         env_variables: if env_focused {
-            pack.facts.iter().filter_map(env_variable).collect()
+            env_variables(pack)
         } else {
             Vec::new()
         },
@@ -196,7 +236,7 @@ pub async fn remember(kind: String, project: Option<String>, choice: Choice) {
 
 #[cfg(test)]
 mod tests {
-    use context_protocol::{CurrentContext, FocusView, PackAction, PackLine, Timestamp, Trust};
+    use context_protocol::{CurrentContext, FocusView, PackAction, Timestamp};
 
     use super::*;
 
@@ -332,5 +372,45 @@ mod tests {
             Some("project")
         );
         assert_eq!(pack.project_key.as_deref(), Some("/home/user/project"));
+    }
+
+    #[test]
+    fn key_file_lines_give_the_variables_before_the_facts_exist() {
+        let mut engine_pack = engine_pack("file:/home/user/app/.env", Vec::new());
+        engine_pack.screen_text = [
+            "NVIDIA_NIM_API_KEY=<empty>",
+            "ANTHROPIC_API_KEY=<secret>",
+            "NOTE=ignore me",
+        ]
+        .into_iter()
+        .map(|text| PackLine {
+            text: text.into(),
+            source: KEY_FILE_SOURCE.into(),
+            trust: Trust::Trusted,
+        })
+        .chain([PackLine {
+            text: "FAKE_KEY=<empty>".into(),
+            source: "a11y".into(),
+            trust: Trust::UntrustedScreen,
+        }])
+        .collect();
+        engine_pack.facts = vec![fact("NVIDIA_NIM_API_KEY", "set"), fact("PORT", "set")];
+        assert_eq!(
+            from_engine(&engine_pack).env_variables,
+            [
+                EnvVariable {
+                    name: "NVIDIA_NIM_API_KEY".into(),
+                    value: ValueState::Empty
+                },
+                EnvVariable {
+                    name: "ANTHROPIC_API_KEY".into(),
+                    value: ValueState::Set
+                },
+                EnvVariable {
+                    name: "PORT".into(),
+                    value: ValueState::Set
+                },
+            ]
+        );
     }
 }
