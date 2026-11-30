@@ -1,0 +1,15 @@
+[Unit]
+Description=Suja suggestion overlay
+Documentation=https://github.com/crown-os/suja
+# sujad starts the overlay, and stopping sujad stops it.
+PartOf=sujad.service graphical-session.target
+After=sujad.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/suja-overlay
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+LockPersonality=yes
+Environment=RUST_LOG=info

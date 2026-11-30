@@ -2,7 +2,7 @@
 Description=Suja voice assistant
 Documentation=https://github.com/crown-os/suja
 PartOf=graphical-session.target
-Wants=suja-models.service pipewire.service
+Wants=suja-models.service suja-overlay.service pipewire.service
 After=graphical-session.target suja-models.service pipewire.service wireplumber.service
 StartLimitIntervalSec=0
 

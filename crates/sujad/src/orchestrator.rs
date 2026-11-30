@@ -160,6 +160,12 @@ impl Orchestrator {
                 self.run_turn(text);
             }
             Request::Suggest => self.start_suggestions(true),
+            Request::Tap => {
+                if !self.overlay.is_shown() {
+                    self.start_suggestions(false);
+                }
+                self.on_hold_action(HoldAction::Tap);
+            }
             Request::Choose(id) => {
                 if let Some((pill, outcome)) = self.overlay.choose(id) {
                     self.emit_overlay(Output::Hide(suja_proto::OverlayClosed::Chosen));
@@ -278,6 +284,10 @@ impl Orchestrator {
             }
             HoldAction::Tap => {
                 self.emit(Event::HotkeyTapped(protocol::HotkeyTapped {}));
+                if !self.overlay.is_shown() && self.services.suggester.fullscreen_focused() {
+                    self.overlay.cancel_work();
+                    return;
+                }
                 if let Some((output, outcome)) = self.overlay.tap() {
                     self.emit_overlay(output);
                     if let Some(outcome) = outcome {

@@ -20,6 +20,8 @@ crownos_ipc::protocol! {
         /// Makes the pills for the screen as it is now, without the overlay,
         /// and sends them as `Suggestions` events.
         notify suggest();
+        /// Does what a tap of the hotkey does: opens the overlay, or closes it.
+        notify tap();
         /// Starts the task of pill `id` of the last tap.
         notify choose(id: u32);
         /// Closes the overlay with no task.

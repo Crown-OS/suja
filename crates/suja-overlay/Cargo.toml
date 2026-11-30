@@ -1,0 +1,22 @@
+[package]
+name = "suja-overlay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The backdrop and the suggestion pills that a tap of the suja hotkey shows"
+
+[[bin]]
+name = "suja-overlay"
+path = "src/main.rs"
+
+[dependencies]
+suja-proto = { workspace = true }
+crownui = { workspace = true }
+crownos-ipc = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+
+[lints]
+workspace = true

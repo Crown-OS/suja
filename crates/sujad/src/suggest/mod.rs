@@ -48,6 +48,14 @@ impl Suggester {
         }
     }
 
+    /// Whether the focused window is fullscreen now. The overlay never opens
+    /// over one.
+    pub fn fullscreen_focused(&self) -> bool {
+        self.context
+            .focused()
+            .is_some_and(|window| window.fullscreen)
+    }
+
     pub async fn prepare(&self) -> Prepared {
         let focused = self.context.focused();
         if focused.as_ref().is_some_and(|window| window.fullscreen) {

@@ -14,6 +14,7 @@ members = [
   "crates/suja-agent",
   "crates/suja-context",
   "crates/suja-suggest",
+  "crates/suja-overlay",
   "crates/sujad",
   "crates/suja",
 ]
@@ -50,6 +51,7 @@ secrets-core = { path = "../crownos-secrets-manager/crates/secrets-core" }
 secrets-protocol = { path = "../crownos-secrets-manager/crates/secrets-protocol" }
 crownos-config = { git = "https://github.com/crown-os/crownos-config", default-features = false }
 crownui-audio = { package = "audio", git = "https://github.com/crown-os/crownui" }
+crownui = { git = "https://github.com/crown-os/crownui", default-features = false, features = ["wayland", "impeller", "static", "tokio"] }
 crownos-protocols = { git = "https://github.com/crown-os/crownos-protocols", features = ["client"] }
 crownos-clipboard = { git = "https://github.com/crown-os/crownos-clipboard", default-features = false }
 wayland-client = "0.31"
@@ -74,6 +76,7 @@ crownos-ipc = { path = "../crownos-ipc" }
 crownos-config = { path = "../crownos-config" }
 [patch."https://github.com/crown-os/crownui"]
 audio = { path = "../crownui/audio" }
+crownui = { path = "../crownui/crownui" }
 [patch."https://github.com/crown-os/crownos-protocols"]
 crownos-protocols = { path = "../crownos-protocols" }
 [patch."https://github.com/crown-os/crownos-clipboard"]

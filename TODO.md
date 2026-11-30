@@ -17,4 +17,6 @@ Plan for suggestions and agent tasks: docs/suggestions-plan.md
   - [ ] S2 GPU time of the model order (the build host GPU was full)
   - [ ] S1, S1b, V7: the crownos-8e session builds the VCE part and crownos-redact
   - [ ] S1b crownos-computer-use redaction, suja `redact_text` on the pack
-  - [ ] S3 overlay, S4 tasks, S5 secrets flows, S6 release
+  - [x] S3 `suja-overlay`, `suja tap`, nested test
+  - [ ] S3 crownbar orb states, overlay excluded from capture (needs crownui)
+  - [ ] S4 tasks, S5 secrets flows, S6 release

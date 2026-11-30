@@ -19,8 +19,9 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 | `suja-speech` | sherpa-onnx wrappers: VAD, streaming recognizer, synthesizers, sentence chunker |
 | `suja-context` | focused window, clipboard and primary selection as text |
 | `suja-suggest` | the pills that a tap of the hotkey shows: rules, predictions, preferences, ranking and the model order |
+| `suja-overlay` | the backdrop and the pills that a tap of the hotkey shows (crownui layer surface) |
 | `sujad` | the daemon: hotkey, capture, playback, orchestration, IPC |
-| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, `suggest`, `choose`, `dismiss`, and with `--features local` (remote backends), `llama` (adds llama.cpp on the CPU) or `cuda` `chat`, `eval`, `eval-suggestions` |
+| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, `suggest`, `tap`, `choose`, `dismiss`, and with `--features local` (remote backends), `llama` (adds llama.cpp on the CPU) or `cuda` `chat`, `eval`, `eval-suggestions` |
 
 ## Models
 
@@ -63,6 +64,7 @@ cargo run --release -p sujad            # needs ~3.6 GiB of free VRAM
 suja watch                              # events in another terminal
 suja ask "how much disk space is free"  # a turn from typed text
 suja suggest                            # the pills a tap of the hotkey shows now
+suja tap                                # open or close the overlay, as a tap of the hotkey does
 suja choose 1                           # pick pill 1 of the open overlay
 ```
 

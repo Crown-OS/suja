@@ -400,6 +400,11 @@ Status (2026-11-30): done, except the GPU time (see §2.6). The context pack com
 
 Done when: tap Super in a nested session, the pills show, 1/2/3 and Esc work, hold Super inside the overlay turns speech into a task, and a tap over a fullscreen probe does nothing.
 
+Status (2026-11-30): the suja part is done. `suja-overlay` is a full-output layer surface on the overlay layer. It is hidden and takes no input until sujad sends `OverlayShow`, then it takes the keyboard. `suja tap` does what a tap of the hotkey does, for tests and for a dock or key binding. Nested test (tap through `suja tap`, keys through `wtype`): the overlay shows the pill, 1 chooses it, Esc and a second tap close it, and a fullscreen window gets no overlay. When hidden, clicks reach the window under it. Still open:
+- A hold inside the overlay closes it and starts a normal voice turn. The spoken request becomes a task in S4.
+- crownui has no `crownos_capture_privacy_v1` call yet, so the overlay is not kept out of captures. The agent works on its own workspace output, so it does not see the overlay there.
+- crownbar (orb `Thinking` while the pills load, `HotkeyTapped` closes the orb popup) waits until the agent workspace session commits its crownbar work. For now crownbar ignores the new events.
+
 ### S4. Tasks in the agent workspace (needs AW M0 to M3)
 
 | Repo | Work |

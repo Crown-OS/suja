@@ -30,6 +30,8 @@ enum Command {
     Watch,
     #[command(about = "Show the pills for the screen as it is now")]
     Suggest,
+    #[command(about = "Do what a tap of the hotkey does: open or close the overlay")]
+    Tap,
     #[command(about = "Start the task of pill N of the open overlay")]
     Choose { number: u32 },
     #[command(about = "Close the overlay")]
@@ -131,6 +133,7 @@ impl Cli {
             }
             Command::Watch => watch(client).await,
             Command::Suggest => suggest(client).await,
+            Command::Tap => notify(&mut client, &protocol::tap {}).await,
             Command::Choose { number } => {
                 let id = number.saturating_sub(1);
                 notify(&mut client, &protocol::choose { id }).await

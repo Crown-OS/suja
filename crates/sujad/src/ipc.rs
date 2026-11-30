@@ -17,6 +17,7 @@ pub enum Request {
     Say(String),
     Ask(String),
     Suggest,
+    Tap,
     Choose(u32),
     Dismiss,
 }
@@ -71,6 +72,10 @@ impl Handler for Dispatcher {
 
     fn suggest(&mut self) {
         let _ = self.requests.send(Request::Suggest);
+    }
+
+    fn tap(&mut self) {
+        let _ = self.requests.send(Request::Tap);
     }
 
     fn choose(&mut self, id: u32) {

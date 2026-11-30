@@ -44,16 +44,16 @@ build() {
   # sherpa-onnx is linked dynamically: its prebuilt onnxruntime carries its own
   # libstdc++ template code and must not be merged into the same image as llama.cpp.
   export SUJA_RUNTIME_LIB_DIR="$_runtime_dir"
-  cargo build --frozen --release -p sujad -p suja
+  cargo build --frozen --release -p sujad -p suja -p suja-overlay
 }
 
 package() {
   cd "$_workspace"
-  install -Dm755 "$srcdir"/target/release/{sujad,suja} -t "$pkgdir/usr/bin"
+  install -Dm755 "$srcdir"/target/release/{sujad,suja,suja-overlay} -t "$pkgdir/usr/bin"
   install -d "$pkgdir$_runtime_dir"
   cp -P "$srcdir"/target/release/{libsherpa-onnx-c-api.so,libonnxruntime.so*} "$pkgdir$_runtime_dir/"
   install -Dm755 packaging/fetch-models.sh "$pkgdir$_runtime_dir/fetch-models"
-  install -Dm644 packaging/{sujad,suja-models}.service -t "$pkgdir/usr/lib/systemd/user"
+  install -Dm644 packaging/{sujad,suja-models,suja-overlay}.service -t "$pkgdir/usr/lib/systemd/user"
   install -Dm644 packaging/suja.ron.example -t "$pkgdir/usr/share/crownos/suja"
   install -Dm644 LICENSE-{MIT,APACHE} -t "$pkgdir/usr/share/licenses/$pkgname"
 }
