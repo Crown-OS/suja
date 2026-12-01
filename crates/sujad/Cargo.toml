@@ -33,11 +33,5 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 dirs = { workspace = true }
 
-[features]
-default = ["cuda"]
-# The local base model. Without it, sujad needs a remote base model.
-llama = ["suja-router/llama"]
-cuda = ["llama", "suja-router/cuda"]
-
 [lints]
 workspace = true

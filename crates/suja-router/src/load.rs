@@ -62,15 +62,11 @@ async fn build_backend(config: &BackendConfig) -> Result<Arc<dyn ChatModel>, Rou
     })
 }
 
-#[cfg(feature = "llama")]
 async fn load_llama(config: &LlamaConfig) -> Result<Arc<dyn ChatModel>, RouterError> {
     use std::path::Path;
 
-    use suja_model_llama::grammar::SamplingOptions;
     use suja_model_llama::models::find_model;
-    use suja_model_llama::{
-        EngineOptions, LlamaBackend, LlamaBackendOptions, SessionOptions, vram,
-    };
+    use suja_model_llama::{LlamaBackend, LlamaBackendOptions, SamplingOptions, vram};
 
     let model_path = if Path::new(&config.model_file).is_absolute() {
         Some(config.model_file.clone().into())
@@ -82,24 +78,14 @@ async fn load_llama(config: &LlamaConfig) -> Result<Arc<dyn ChatModel>, RouterEr
         .await
         .map_err(|error| RouterError::Llama(error.to_string()))?;
     let backend = LlamaBackend::load(LlamaBackendOptions {
-        engine: EngineOptions {
-            model_path,
-            gpu_layers: config.gpu_layers,
-        },
-        session: SessionOptions {
-            context_tokens: config.context_tokens,
-            ..SessionOptions::default()
-        },
+        model_path,
+        gpu_layers: config.gpu_layers,
+        context_tokens: config.context_tokens,
         sampling: SamplingOptions::default(),
     })
     .await
     .map_err(|error| RouterError::Llama(error.to_string()))?;
     Ok(Arc::new(backend))
-}
-
-#[cfg(not(feature = "llama"))]
-async fn load_llama(_: &LlamaConfig) -> Result<Arc<dyn ChatModel>, RouterError> {
-    Err(RouterError::NoLlama)
 }
 
 #[cfg(test)]

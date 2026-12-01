@@ -39,8 +39,8 @@ suja-model-http = { path = "crates/suja-model-http" }
 suja-model-openai = { path = "crates/suja-model-openai" }
 suja-model-anthropic = { path = "crates/suja-model-anthropic" }
 suja-model-cli = { path = "crates/suja-model-cli" }
-suja-router = { path = "crates/suja-router", default-features = false }
-suja-model-llama = { path = "crates/suja-model-llama", default-features = false }
+suja-router = { path = "crates/suja-router" }
+suja-model-llama = { path = "crates/suja-model-llama" }
 suja-tools = { path = "crates/suja-tools" }
 suja-agent = { path = "crates/suja-agent" }
 suja-context = { path = "crates/suja-context" }

@@ -1,53 +1,69 @@
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc as std_mpsc;
-use std::thread::{self, JoinHandle};
 
 use suja_model::{
-    CancellationToken, ChatModel, ModelCapabilities, ModelError, ModelStream, ToolSpec,
-    TurnRequest, failed_stream,
+    CancellationToken, ChatModel, Entry, ModelCapabilities, ModelStream, ToolSpec, TurnRequest,
 };
-use tokio::sync::{mpsc, oneshot};
+use suja_model_http::Credential;
+use suja_model_openai::{OpenAiBackend, OpenAiOptions, TokenLimitField};
 
-use crate::engine::EngineOptions;
 use crate::error::LlmError;
-use crate::grammar::SamplingOptions;
-use crate::session::SessionOptions;
-use crate::worker::{Command, run};
+use crate::sampling::SamplingOptions;
+use crate::server::LlamaServer;
+
+/// llama-server takes requests on its socket whatever the host of the URL.
+const BASE_URL: &str = "http://localhost/v1";
 
 #[derive(Clone, Debug)]
 pub struct LlamaBackendOptions {
-    pub engine: EngineOptions,
-    pub session: SessionOptions,
+    pub model_path: PathBuf,
+    pub gpu_layers: u32,
+    pub context_tokens: u32,
     pub sampling: SamplingOptions,
 }
 
-/// A GGUF model on this machine. One thread owns the model and its KV cache.
+/// A GGUF model on this machine, served by a llama-server that this backend owns. The
+/// server renders the chat template of the model, finds its tool calls, and keeps the prompt
+/// of the last request in its cache, so a request that extends it reads only the new part.
 pub struct LlamaBackend {
-    commands: std_mpsc::Sender<Command>,
-    thread: Option<JoinHandle<()>>,
+    chat: OpenAiBackend,
     capabilities: ModelCapabilities,
+    /// Dropped after `chat`: the server stops when the backend drops.
+    _server: LlamaServer,
 }
 
 impl LlamaBackend {
     pub async fn load(options: LlamaBackendOptions) -> Result<Self, LlmError> {
-        let capabilities = ModelCapabilities {
-            context_tokens: options.session.context_tokens,
-            parallel_tool_calls: false,
-            runs_locally: true,
-        };
-        let (commands, inbox) = std_mpsc::channel();
-        let (ready, loaded) = oneshot::channel();
-        let thread = thread::Builder::new()
-            .name("suja-llm".into())
-            .spawn(move || run(options, inbox, ready))
-            .map_err(|e| LlmError::Runtime(e.to_string()))?;
-        loaded
-            .await
-            .map_err(|_| LlmError::Runtime("the language model thread stopped".into()))??;
+        if !options.model_path.is_file() {
+            return Err(LlmError::MissingModel(
+                options.model_path.display().to_string(),
+            ));
+        }
+        let server = LlamaServer::start(&options).await?;
+        let model = options
+            .model_path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let chat = OpenAiBackend::on_unix_socket(
+            OpenAiOptions {
+                base_url: BASE_URL.into(),
+                model,
+                credential: Credential::None,
+                context_tokens: options.context_tokens,
+                token_limit: TokenLimitField::MaxTokens,
+            },
+            server.socket(),
+        )
+        .map_err(|error| LlmError::Server(error.to_string()))?;
         Ok(Self {
-            commands,
-            thread: Some(thread),
-            capabilities,
+            chat,
+            capabilities: ModelCapabilities {
+                context_tokens: options.context_tokens,
+                parallel_tool_calls: false,
+                runs_locally: true,
+            },
+            _server: server,
         })
     }
 }
@@ -58,32 +74,25 @@ impl ChatModel for LlamaBackend {
     }
 
     fn stream(&self, request: TurnRequest, cancel: CancellationToken) -> ModelStream {
-        let (events, stream) = mpsc::unbounded_channel();
-        match self.commands.send(Command::Stream {
-            request,
-            cancel,
-            events,
-        }) {
-            Ok(()) => stream,
-            Err(_) => failed_stream(ModelError::Unavailable(
-                "the language model thread stopped".into(),
-            )),
-        }
+        self.chat.stream(request, cancel)
     }
 
+    /// Sends a request with the system prompt, the tools and an empty user message, so the
+    /// prompt cache of the server holds their part of each later request.
     fn warm_up(&self, system: &Arc<str>, tools: &Arc<[ToolSpec]>) {
-        let _ = self.commands.send(Command::Prime {
+        let request = TurnRequest {
             system: system.clone(),
             tools: tools.clone(),
+            transcript: vec![Entry::User(String::new())],
+            max_reply_tokens: 1,
+        };
+        let mut events = self.chat.stream(request, CancellationToken::new());
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                if let Err(error) = event {
+                    tracing::warn!(%error, "prompt cache warm-up failed");
+                }
+            }
         });
-    }
-}
-
-impl Drop for LlamaBackend {
-    fn drop(&mut self) {
-        let _ = self.commands.send(Command::Shutdown);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }

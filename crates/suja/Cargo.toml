@@ -23,8 +23,6 @@ tracing-subscriber = { workspace = true, optional = true }
 [features]
 default = []
 local = ["dep:suja-suggest", "dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
-llama = ["local", "suja-router/llama"]
-cuda = ["llama", "suja-router/cuda"]
 
 [lints]
 workspace = true
