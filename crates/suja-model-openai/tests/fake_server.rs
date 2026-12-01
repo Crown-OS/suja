@@ -125,3 +125,17 @@ async fn a_missing_key_fails_before_any_request() {
         [Err(ModelError::Unavailable(_))]
     ));
 }
+
+#[tokio::test]
+async fn a_request_that_does_not_fit_the_context_is_context_full() -> std::io::Result<()> {
+    let body = json!({"error": {
+        "code": 400,
+        "message": "the request exceeds the available context size, try increasing it",
+        "type": "exceed_context_size_error",
+    }})
+    .to_string();
+    let (base_url, _seen) = serve_once("400 Bad Request", body).await?;
+    let events = collect(&backend(base_url, Credential::None)).await;
+    assert_eq!(events, vec![Err(ModelError::ContextFull)]);
+    Ok(())
+}

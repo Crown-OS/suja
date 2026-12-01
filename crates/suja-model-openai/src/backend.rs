@@ -1,4 +1,5 @@
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::Arc;
 
 use suja_model::{
@@ -28,6 +29,20 @@ struct Shared {
 
 impl OpenAiBackend {
     pub fn new(options: OpenAiOptions) -> Result<Self, CredentialError> {
+        let credentials = HttpCredentials::new(options.credential.clone())?;
+        Ok(Self::with_credentials(options, credentials))
+    }
+
+    /// A local server on the UNIX socket `socket`, such as llama-server started with
+    /// `--host <path>.sock`. The host of `options.base_url` is not used.
+    pub fn on_unix_socket(options: OpenAiOptions, socket: &Path) -> Result<Self, CredentialError> {
+        let credentials = HttpCredentials::on_unix_socket(socket)?;
+        let mut backend = Self::with_credentials(options, credentials);
+        backend.capabilities.runs_locally = true;
+        Ok(backend)
+    }
+
+    fn with_credentials(options: OpenAiOptions, credentials: HttpCredentials) -> Self {
         let capabilities = ModelCapabilities {
             context_tokens: options.context_tokens,
             parallel_tool_calls: true,
@@ -37,15 +52,14 @@ impl OpenAiBackend {
             "{}/chat/completions",
             options.base_url.trim_end_matches('/')
         );
-        let credentials = HttpCredentials::new(options.credential.clone())?;
-        Ok(Self {
+        Self {
             shared: Arc::new(Shared {
                 options,
                 endpoint,
                 credentials,
             }),
             capabilities,
-        })
+        }
     }
 }
 
@@ -83,7 +97,10 @@ impl Shared {
         if let Some(key) = &authorized.api_key {
             builder = builder.bearer_auth(key);
         }
-        let Some(response) = send_request(builder, cancel).await? else {
+        let Some(response) = send_request(builder, cancel)
+            .await
+            .map_err(context_full_as_such)?
+        else {
             return Ok(cancelled());
         };
         let mut decoder = ReplyDecoder::default();
@@ -109,6 +126,22 @@ impl Shared {
             usage,
             backend_data: None,
         })
+    }
+}
+
+/// The error codes of a request that does not fit in the context: llama-server and OpenAI.
+const CONTEXT_FULL_CODES: [&str; 2] = ["exceed_context_size_error", "context_length_exceeded"];
+
+/// A refused request that does not fit in the context becomes [`ModelError::ContextFull`], so
+/// the agent can make the conversation shorter.
+fn context_full_as_such(error: ModelError) -> ModelError {
+    match error {
+        ModelError::Request(message)
+            if CONTEXT_FULL_CODES.iter().any(|code| message.contains(code)) =>
+        {
+            ModelError::ContextFull
+        }
+        other => other,
     }
 }
 
