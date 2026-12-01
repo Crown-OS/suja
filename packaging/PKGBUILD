@@ -4,7 +4,7 @@
 # the sibling path dependencies checked out next to the repository, as
 # .github/workflows/package.yml does: ../crownos-ipc, ../crownos-config,
 # ../crownos-protocols, ../crownos-clipboard and ../crownui (plus whatever
-# those path-depend on). Building needs the CUDA toolkit (the cuda package).
+# those path-depend on).
 #
 # The package enables no unit. The CrownOS installer runs
 # `systemctl --global enable sujad.service` when the user picks the Advanced
@@ -18,11 +18,11 @@ pkgdesc="Suja: on-device hold-to-talk voice assistant for CrownOS"
 arch=(x86_64)
 url="https://github.com/Crown-OS/suja"
 license=('MIT OR Apache-2.0')
-# llama.cpp links the CUDA runtime and cuBLAS statically and libcuda.so.1 from
-# the NVIDIA driver dynamically.
-depends=(glibc gcc-libs nvidia-utils pipewire wireplumber wl-clipboard libnotify
-         playerctl brightnessctl xdg-utils curl tar bzip2)
-makedepends=(cargo clang cmake cuda git)
+# sujad runs the local model in llama-server of llama-cpp. ggml-cuda gives
+# llama-server its CUDA backend for the NVIDIA GPU.
+depends=(glibc gcc-libs nvidia-utils llama-cpp ggml-cuda pipewire wireplumber
+         wl-clipboard libnotify playerctl brightnessctl xdg-utils curl tar bzip2)
+makedepends=(cargo clang git)
 optdepends=('crownbar: companion orb widget')
 options=(!lto !debug)
 
@@ -37,12 +37,8 @@ prepare() {
 build() {
   cd "$_workspace"
   export CARGO_TARGET_DIR="$srcdir/target"
-  export CMAKE_CUDA_ARCHITECTURES="89;86;75"
-  # nvcc writes large temporary files; keep them off a small tmpfs.
-  mkdir -p "$srcdir/tmp"
-  export TMPDIR="$srcdir/tmp"
-  # sherpa-onnx is linked dynamically: its prebuilt onnxruntime carries its own
-  # libstdc++ template code and must not be merged into the same image as llama.cpp.
+  # sherpa-onnx is linked dynamically, with its prebuilt onnxruntime, from
+  # $_runtime_dir.
   export SUJA_RUNTIME_LIB_DIR="$_runtime_dir"
   cargo build --frozen --release -p sujad -p suja -p suja-overlay
 }

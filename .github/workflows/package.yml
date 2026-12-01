@@ -26,7 +26,7 @@ jobs:
       # makepkg runs with --nodeps, so the makedepends of the PKGBUILD come from here.
       - uses: Crown-OS/.github/.github/actions/prepare-workspace@main
         with:
-          packages: cmake cuda pipewire
+          packages: pipewire
 
       - name: Record the sibling commits
         env:
