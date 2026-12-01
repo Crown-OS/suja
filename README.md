@@ -8,7 +8,7 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 |---|---|
 | `suja-proto` | crownos-ipc contract shared with crownbar |
 | `suja-model` | the model seam: transcript, tool calls, stream events and the `ChatModel` trait |
-| `suja-model-llama` | llama.cpp backend: KV-cached session, Qwen prompt format, lazy tool-call grammar; feature `cuda` (default) |
+| `suja-model-llama` | the local model: sujad starts `llama-server` (package `llama-cpp`) on a UNIX socket and uses its Chat Completions API. The server keeps the prompt cache and finds the tool calls. `ggml-cuda` gives it the NVIDIA GPU |
 | `suja-model-http` | credentials, server-sent events and errors for the remote backends |
 | `suja-model-openai` | OpenAI-compatible backend: LM Studio, Ollama, llama-server, vLLM, OpenAI |
 | `suja-model-anthropic` | Claude backend: Messages API, streamed tool use, prompt caching |
@@ -21,7 +21,7 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 | `suja-suggest` | the pills that a tap of the hotkey shows: rules, predictions, preferences, ranking and the model order |
 | `suja-overlay` | the backdrop and the pills that a tap of the hotkey shows (crownui layer surface) |
 | `sujad` | the daemon: hotkey, capture, playback, orchestration, IPC |
-| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, `suggest`, `tap`, `choose`, `dismiss`, and with `--features local` (remote backends), `llama` (adds llama.cpp on the CPU) or `cuda` `chat`, `eval`, `eval-suggestions` |
+| `suja` | command line: `talk`, `cancel`, `say`, `ask`, `status`, `watch`, `suggest`, `tap`, `choose`, `dismiss`, and with `--features local` also `chat`, `eval`, `eval-suggestions` |
 
 ## Models
 
@@ -80,6 +80,12 @@ The hotkey is `Super` by default. sujad asks crownpositor for it through `crowno
 
 ```sh
 cargo fmt --check && cargo clippy --workspace -- -D warnings && cargo test --workspace
-cargo run -p suja --features cuda -- eval eval/toolcalls.ron
-cargo run -p suja --features cuda -- eval --models eval/models-with-expert.ron eval/handoff.ron
+cargo run -p suja --features local -- eval eval/toolcalls.ron
+cargo run -p suja --features local -- eval --models eval/models-with-expert.ron eval/handoff.ron
+```
+
+The local model needs `llama-server` on the `PATH`. A live test runs the backend on it:
+
+```sh
+SUJA_LIVE_MODEL=/path/to/model.gguf cargo test -p suja-model-llama --test live_server -- --ignored
 ```

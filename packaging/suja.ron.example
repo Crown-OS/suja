@@ -3,7 +3,7 @@
     // The chord sujad asks the compositor for: tap it for the assistant, hold it to talk.
     // The compositor can give a different chord, and the user can change it in Settings.
     hotkey: "Super",
-    // The language models. Without this section, `model_file` on llama.cpp is the only model.
+    // The language models. Without this section, the local model in llama-server is the only model.
     model: (
         // Talks to you. A fast local model keeps the first word quick.
         base: Llama(model_file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", min_free_vram_mib: 4500),

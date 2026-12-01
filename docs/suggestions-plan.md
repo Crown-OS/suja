@@ -167,7 +167,7 @@ Three sources, merged and ranked by preference memory, at most three shown:
 
 1. **Rules.** Small detectors for common cases with known good tasks: empty secret-like variables in a `.env` (fill from Secrets if `list` has the names, else get them from the dashboard), a failed command in a terminal (explain and fix), a merge conflict, an open PR page. Each detector is one file in `suja-suggest/src/rules/`.
 2. **Procedures.** `predicted_next` items with probability above a threshold become pills ("Open the PR for this branch").
-3. **The local model.** The base model gets the context pack and returns JSON under a grammar (llama.cpp already uses a tool-call grammar). About 60 tokens. Screen text goes in a block marked as untrusted data.
+3. **The local model.** The base model gets the context pack and returns JSON under a grammar (llama-server already uses a grammar for tool calls). About 60 tokens. Screen text goes in a block marked as untrusted data.
 
 **Timing.** The tap is known only when Super comes up. So suja starts work on `pressed`. It requests the pack and runs the rules at once, and it starts the model. If the press turns into a hold (1 s), it cancels the work and opens the mic. Results are cached by a hash of the focus and the screen text, so a second tap in the same place is instant.
 
