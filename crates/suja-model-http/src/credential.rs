@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,6 +63,20 @@ impl HttpCredentials {
             .map_err(|error| CredentialError::Client(error.to_string()))?;
         Ok(Self {
             credential,
+            client,
+            proxied: Mutex::new(None),
+        })
+    }
+
+    /// Credentials for a local server that needs no key and listens on the UNIX socket
+    /// `socket`. Each request goes to that socket, whatever the host of its URL.
+    pub fn on_unix_socket(socket: &Path) -> Result<Self, CredentialError> {
+        let client = client_builder()
+            .unix_socket(socket)
+            .build()
+            .map_err(|error| CredentialError::Client(error.to_string()))?;
+        Ok(Self {
+            credential: Credential::None,
             client,
             proxied: Mutex::new(None),
         })
