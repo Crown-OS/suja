@@ -203,7 +203,7 @@ The overlay does not open over a fullscreen window. sujad knows the focused wind
 
 ### 2.8 Running a task
 
-**The split.** The local base model always runs. It handles speech (with the sherpa-onnx recognition and TTS), the turn loop, quick answers and the suggestions. It never drives the desktop. Every desktop task goes to a remote agent through an agent SDK. The `model.experts` hand-off stays for spoken questions that need a stronger model. Tasks are a separate path.
+**The split.** The local base model always runs. It handles speech (with the streaming recognition of crowndictator and Pocket TTS on ONNX Runtime), the turn loop, quick answers and the suggestions. It never drives the desktop. Every desktop task goes to a remote agent through an agent SDK. The `model.experts` hand-off stays for spoken questions that need a stronger model. Tasks are a separate path.
 
 **suja-agent-host.** The agent SDKs are TypeScript and Python libraries, so the executors live in one small TypeScript program, `suja-agent-host` (directory `agent-host/` in the suja repo, run with Node). This is the one non-Rust part. It holds no state. sujad starts one host process per task and talks to it with JSON lines on stdin and stdout:
 

@@ -4,8 +4,8 @@ Plan for suggestions and agent tasks: docs/suggestions-plan.md
 
 - [x] M0 Scaffold: workspace, lints, suja-proto, CLI skeleton
 - [x] M1 Text agent loop: 28/32 on eval/toolcalls.ron (prompt tuned on these cases; checks tool name only; the model sometimes claims it ran a command it never called), first token about 70 to 200 ms, peak VRAM 3536 MiB (2026-11-13)
-- [~] M2 Speech in: streaming zipformer + silero on CPU, capture through crownui audio; wav transcription works across reuse; accuracy gate on real voice not done, 20M model misses sentence starts on synthetic audio
-- [~] M3 Speech out: Pocket int8 through sherpa-onnx (shared lib) with clause chunking, PipeWire playback; first audio of `say` 282 ms; Kokoro needs a lexicon, Kitten untested; Pocket ONNX export is non-commercial
+- [~] M2 Speech in: the Nemotron streaming recognizer of crowndictator (`streaming-asr`) + Silero on CPU through ONNX Runtime of the system, capture through crownui audio; the crowndictator reference clip gives WER 0 and a Pocket TTS sentence comes back (live tests in `suja-speech/tests/live_speech.rs`); accuracy gate on real voice not done
+- [~] M3 Speech out: Pocket int8 on ONNX Runtime (port of the sherpa-onnx pipeline) with clause chunking, PipeWire playback; first audio of a sentence about 0.75 s on the laptop CPU; Kokoro and Kitten not ported; Pocket ONNX export is non-commercial
 - [~] M4 Full pipeline: sujad runs; `suja status|say|ask|talk|watch`; typed turns, tool turns, follow-ups and the confirm-with-yes flow verified; hold-to-talk through the compositor hotkey (`crownos_keybind_v1`) wired but a real voice turn is untested
 - [~] M5 Screen context: clipboard preview reaches the model (verified); primary selection via wl-paste wired; focused window through `crownos_context_v1` v2 (the plugin-host global allows one client, and crownplugind holds it); needs the text scope, which the compositor asks for on first use
 - [~] M6 crownbar orb widget: `assistant` widget, orb icon, transcript panel; compiles and lints; bar not run with it; auto-open bubble and transcript row not done

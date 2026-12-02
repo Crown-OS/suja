@@ -16,7 +16,7 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 | `suja-router` | builds the base model, its fallback and the experts from the `model` section of `suja.ron` |
 | `suja-agent` | the conversation, the tool-calling turn loop and the handoff to experts, for any `ChatModel` |
 | `suja-tools` | the nine tools and their allow lists |
-| `suja-speech` | sherpa-onnx wrappers: VAD, streaming recognizer, synthesizers, sentence chunker |
+| `suja-speech` | Speech stages on ONNX Runtime of the system: Silero VAD, the streaming recognizer of crowndictator, Pocket TTS, sentence chunker |
 | `suja-context` | focused window, clipboard and primary selection as text |
 | `suja-suggest` | the pills that a tap of the hotkey shows: rules, predictions, preferences, ranking and the model order |
 | `suja-overlay` | the backdrop and the pills that a tap of the hotkey shows (crownui layer surface) |
@@ -32,6 +32,10 @@ packaging/fetch-models.sh ~/.cache/crownos/suja/models
 The daemon looks in `/usr/share/crownos/suja/models` first, then `~/.cache/crownos/suja/models`.
 
 In the package, `sujad.service` starts `suja-models.service`, which runs this script for `~/.cache/crownos/suja/models` until all the models are there.
+
+Speech recognition uses the model of crowndictator (Nemotron Speech Streaming). sujad finds it in `~/.cache/crowndictator/models`, or downloads it from the Hugging Face hub at its first start, so the two apps keep one copy.
+
+The speech models run in ONNX Runtime of the system (package `onnxruntime`, or `onnxruntime-cuda` for `stt_gpu`). sujad loads `/usr/lib/libonnxruntime.so` at run time; set `ORT_DYLIB_PATH` to use another library. To run the live speech tests, see `crates/suja-speech/tests/live_speech.rs`.
 
 ## Models and handoff
 
