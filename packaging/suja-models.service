@@ -1,4 +1,4 @@
-# Downloads the speech and language models (about 2.6 GiB) into the user's
+# Downloads the voice activity, speech and language models (about 2.5 GiB) into the user's
 # cache. sujad pulls this unit in on each start, so a failed download starts
 # again when sujad restarts. The condition stops it when every model is there.
 [Unit]

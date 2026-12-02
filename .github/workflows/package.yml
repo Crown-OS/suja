@@ -2,8 +2,8 @@
 # on the release, where Crown-OS/crownos-iso picks it up.
 #
 # Crown-OS/.github's arch-package.yml puts only the binaries in /usr/bin, but
-# sujad also needs the sherpa-onnx libraries in /usr/lib/crownos/suja, its
-# user units and the model download script, so this builds our own PKGBUILD.
+# sujad also needs its user units and the model download script in the package,
+# so this builds our own PKGBUILD.
 name: Package
 
 on:

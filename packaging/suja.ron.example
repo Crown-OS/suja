@@ -43,9 +43,11 @@
             // ),
         ],
     ),
-    stt_model_dir: "sherpa-onnx-streaming-zipformer-en-2023-06-26",
+    // Speech recognition on the NVIDIA GPU (needs onnxruntime-cuda). Off: on the CPU,
+    // so the GPU memory stays for the language model.
+    stt_gpu: false,
     tts: (
-        // "pocket" (reference voice wav) or "kokoro" (speaker id in `voice`)
+        // "pocket": Pocket TTS speaks in the voice of the reference wav in `voice`
         backend: "pocket",
         model_dir: "sherpa-onnx-pocket-tts-int8-2026-01-26",
         voice: "test_wavs/bria.wav",

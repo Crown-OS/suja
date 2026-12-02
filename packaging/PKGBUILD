@@ -3,13 +3,15 @@
 # Builds the checkout this file lives in, so run makepkg from packaging/ with
 # the sibling path dependencies checked out next to the repository, as
 # .github/workflows/package.yml does: ../crownos-ipc, ../crownos-config,
-# ../crownos-protocols, ../crownos-clipboard and ../crownui (plus whatever
-# those path-depend on).
+# ../crownos-protocols, ../crownos-clipboard, ../crownui and ../crowndictator
+# (plus whatever those path-depend on).
 #
 # The package enables no unit. The CrownOS installer runs
 # `systemctl --global enable sujad.service` when the user picks the Advanced
 # AI level. sujad starts suja-models.service, which downloads the models into
-# the user's cache.
+# the user's cache. The speech recognition model is the one of crowndictator:
+# sujad finds it in ~/.cache/crowndictator/models or downloads it at its first
+# start.
 
 pkgname=suja
 pkgver=0.1.0
@@ -19,11 +21,14 @@ arch=(x86_64)
 url="https://github.com/Crown-OS/suja"
 license=('MIT OR Apache-2.0')
 # sujad runs the local model in llama-server of llama-cpp. ggml-cuda gives
-# llama-server its CUDA backend for the NVIDIA GPU.
-depends=(glibc gcc-libs nvidia-utils llama-cpp ggml-cuda pipewire wireplumber
-         wl-clipboard libnotify playerctl brightnessctl xdg-utils curl tar bzip2)
+# llama-server its CUDA backend for the NVIDIA GPU. The speech models run in
+# ONNX Runtime of the onnxruntime package, which sujad loads at run time.
+depends=(glibc gcc-libs nvidia-utils llama-cpp ggml-cuda onnxruntime pipewire
+         wireplumber wl-clipboard libnotify playerctl brightnessctl xdg-utils curl
+         tar bzip2)
 makedepends=(cargo clang git)
-optdepends=('crownbar: companion orb widget')
+optdepends=('crownbar: companion orb widget'
+            'onnxruntime-cuda: speech recognition on the NVIDIA GPU (stt_gpu in suja.ron)')
 options=(!lto !debug)
 
 _workspace="$startdir/.."
@@ -37,17 +42,12 @@ prepare() {
 build() {
   cd "$_workspace"
   export CARGO_TARGET_DIR="$srcdir/target"
-  # sherpa-onnx is linked dynamically, with its prebuilt onnxruntime, from
-  # $_runtime_dir.
-  export SUJA_RUNTIME_LIB_DIR="$_runtime_dir"
   cargo build --frozen --release -p sujad -p suja -p suja-overlay
 }
 
 package() {
   cd "$_workspace"
   install -Dm755 "$srcdir"/target/release/{sujad,suja,suja-overlay} -t "$pkgdir/usr/bin"
-  install -d "$pkgdir$_runtime_dir"
-  cp -P "$srcdir"/target/release/{libsherpa-onnx-c-api.so,libonnxruntime.so*} "$pkgdir$_runtime_dir/"
   install -Dm755 packaging/fetch-models.sh "$pkgdir$_runtime_dir/fetch-models"
   install -Dm644 packaging/{sujad,suja-models,suja-overlay}.service -t "$pkgdir/usr/lib/systemd/user"
   install -Dm644 packaging/suja.ron.example -t "$pkgdir/usr/share/crownos/suja"
