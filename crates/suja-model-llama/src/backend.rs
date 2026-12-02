@@ -34,7 +34,10 @@ pub struct LlamaBackend {
 
 impl LlamaBackend {
     pub async fn load(options: LlamaBackendOptions) -> Result<Self, LlmError> {
-        if !options.model_path.is_file() {
+        let is_file = tokio::fs::metadata(&options.model_path)
+            .await
+            .is_ok_and(|metadata| metadata.is_file());
+        if !is_file {
             return Err(LlmError::MissingModel(
                 options.model_path.display().to_string(),
             ));

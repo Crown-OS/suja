@@ -89,3 +89,27 @@ async fn the_reply_streams_in_parts_and_a_tool_call_comes_out() {
     assert_eq!(call.name, "set_timer");
     assert_eq!(call.arguments["seconds"], json!(60));
 }
+
+#[tokio::test]
+#[ignore = "needs llama-server and SUJA_LIVE_MODEL"]
+async fn a_base_and_an_expert_answer_at_the_same_time() {
+    let base = backend().await;
+    let expert = backend().await;
+    let request = || TurnRequest {
+        system: Arc::from("Answer in one word."),
+        tools: Arc::from(Vec::new()),
+        transcript: vec![Entry::User("Say yes.".into())],
+        max_reply_tokens: 8,
+    };
+    for model in [&base, &expert] {
+        assert!(matches!(
+            events(model, request()).await.last(),
+            Some(ModelEvent::Finished(_))
+        ));
+    }
+    drop(expert);
+    assert!(matches!(
+        events(&base, request()).await.last(),
+        Some(ModelEvent::Finished(_))
+    ));
+}

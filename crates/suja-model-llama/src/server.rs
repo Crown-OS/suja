@@ -6,10 +6,11 @@ use std::io;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout_at};
 
 use crate::backend::LlamaBackendOptions;
 use crate::error::LlmError;
@@ -17,7 +18,10 @@ use crate::error::LlmError;
 /// The server of the `llama-cpp` package.
 const PROGRAM: &str = "llama-server";
 /// Under the runtime directory of the user.
-const SOCKET_FILE: &str = "suja/llama-server.sock";
+const SOCKET_DIRECTORY: &str = "suja";
+/// A local base model and a local expert can run at the same time, so each server gets a
+/// socket of its own.
+static NEXT_SERVER: AtomicU64 = AtomicU64::new(0);
 /// A large model on the CPU loads slowly from a cold disk.
 const START_TIMEOUT: Duration = Duration::from_secs(300);
 const HEALTH_INTERVAL: Duration = Duration::from_millis(250);
@@ -35,7 +39,7 @@ pub struct LlamaServer {
 impl LlamaServer {
     pub async fn start(options: &LlamaBackendOptions) -> Result<Self, LlmError> {
         let socket = socket_path()?;
-        prepare_socket(&socket)?;
+        prepare_socket(&socket).await?;
         let child = spawn(&arguments(options, &socket))?;
         let mut server = Self { child, socket };
         server.wait_until_ready().await?;
@@ -63,14 +67,19 @@ impl LlamaServer {
                     "stopped before the model was ready ({status})"
                 )));
             }
-            if is_healthy(&client).await {
-                return Ok(());
-            }
-            if Instant::now() > deadline {
-                return Err(LlmError::Server(format!(
+            let not_ready = || {
+                LlmError::Server(format!(
                     "the model was not ready after {} s",
                     START_TIMEOUT.as_secs()
-                )));
+                ))
+            };
+            match timeout_at(deadline, is_healthy(&client)).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(_) => return Err(not_ready()),
+            }
+            if Instant::now() > deadline {
+                return Err(not_ready());
             }
             sleep(HEALTH_INTERVAL).await;
         }
@@ -95,17 +104,26 @@ async fn is_healthy(client: &reqwest::Client) -> bool {
 }
 
 fn socket_path() -> Result<PathBuf, LlmError> {
-    dirs::runtime_dir()
-        .map(|directory| directory.join(SOCKET_FILE))
-        .ok_or_else(|| LlmError::Server("XDG_RUNTIME_DIR is not set".into()))
+    let runtime =
+        dirs::runtime_dir().ok_or_else(|| LlmError::Server("XDG_RUNTIME_DIR is not set".into()))?;
+    Ok(runtime.join(SOCKET_DIRECTORY).join(socket_name(
+        std::process::id(),
+        NEXT_SERVER.fetch_add(1, Ordering::Relaxed),
+    )))
+}
+
+fn socket_name(process: u32, server: u64) -> String {
+    format!("llama-server-{process}-{server}.sock")
 }
 
 /// Makes the folder of the socket and removes a socket that a killed server left.
-fn prepare_socket(socket: &Path) -> Result<(), LlmError> {
+async fn prepare_socket(socket: &Path) -> Result<(), LlmError> {
     if let Some(directory) = socket.parent() {
-        std::fs::create_dir_all(directory).map_err(|error| LlmError::Server(error.to_string()))?;
+        tokio::fs::create_dir_all(directory)
+            .await
+            .map_err(|error| LlmError::Server(error.to_string()))?;
     }
-    match std::fs::remove_file(socket) {
+    match tokio::fs::remove_file(socket).await {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
             Err(LlmError::Server(format!("{}: {error}", socket.display())))
         }
@@ -168,6 +186,12 @@ fn spawn(arguments: &[OsString]) -> Result<Child, LlmError> {
 mod tests {
     use super::*;
     use crate::sampling::SamplingOptions;
+
+    #[test]
+    fn each_server_of_one_process_gets_its_own_socket() {
+        assert_ne!(socket_name(42, 0), socket_name(42, 1));
+        assert_ne!(socket_name(42, 0), socket_name(43, 0));
+    }
 
     #[test]
     fn the_server_gets_the_model_the_socket_and_the_options() {
