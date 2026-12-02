@@ -5,7 +5,7 @@ use std::thread;
 
 use anyhow::{Context, Result};
 use suja_speech::Synthesizer;
-use suja_speech::tts::SherpaSynthesizer;
+use suja_speech::tts::PocketSynthesizer;
 use tokio::sync::mpsc;
 
 use crate::audio::playback::{PlaybackControl, Player};
@@ -49,7 +49,7 @@ impl TtsHandle {
 }
 
 pub fn spawn(
-    synthesizer: SherpaSynthesizer,
+    mut synthesizer: PocketSynthesizer,
     mut player: Player,
     events: mpsc::UnboundedSender<TtsEvent>,
 ) -> Result<TtsHandle> {

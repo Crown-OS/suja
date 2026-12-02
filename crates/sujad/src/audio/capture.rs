@@ -5,9 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crownui_audio::{FrameConsumer, Microphone, MicrophoneOptions, MicrophoneStream};
 use suja_speech::util::pcm::rms_level;
-use suja_speech::{
-    ModelPaths, Recognizer, RecognizerOptions, Resampler, SPEECH_SAMPLE_RATE, SttEvent,
-};
+use suja_speech::{Recognizer, RecognizerOptions, Resampler, SPEECH_SAMPLE_RATE, SttEvent};
 use tokio::sync::mpsc;
 
 const CAPTURE_RATE: i32 = 48_000;
@@ -49,16 +47,29 @@ impl ListenHandle {
 }
 
 pub fn spawn(
-    paths: &ModelPaths,
+    options: &RecognizerOptions,
     events: mpsc::UnboundedSender<SpeechEvent>,
 ) -> Result<ListenHandle> {
-    let recognizer = Recognizer::new(&paths.stt_dir, &RecognizerOptions::default())
-        .context("load recognizer")?;
     let (commands, inbox) = std_mpsc::channel();
+    let (loaded, load_result) = std_mpsc::channel();
+    let options = *options;
+    // The recognizer stays on the thread that loads it: it is not `Send`.
     thread::Builder::new()
         .name("suja-speech".into())
-        .spawn(move || run(recognizer, inbox, events))
+        .spawn(move || match Recognizer::load(&options) {
+            Ok(recognizer) => {
+                let _ = loaded.send(Ok(()));
+                run(recognizer, inbox, events);
+            }
+            Err(error) => {
+                let _ = loaded.send(Err(error));
+            }
+        })
         .context("spawn speech thread")?;
+    load_result
+        .recv()
+        .context("the speech thread ended")?
+        .context("load recognizer")?;
     Ok(ListenHandle { commands })
 }
 
@@ -83,7 +94,7 @@ fn open_microphone() -> Result<Listening> {
 }
 
 fn run(
-    recognizer: Recognizer,
+    mut recognizer: Recognizer,
     inbox: std_mpsc::Receiver<ListenCommand>,
     events: mpsc::UnboundedSender<SpeechEvent>,
 ) {
@@ -99,10 +110,12 @@ fn run(
         };
         match command {
             Some(ListenCommand::Start) if listening.is_none() => match open_microphone() {
-                Ok(mic) => {
-                    transcription.reset();
-                    listening = Some(mic);
-                }
+                Ok(mic) => match transcription.reset() {
+                    Ok(()) => listening = Some(mic),
+                    Err(error) => {
+                        let _ = events.send(SpeechEvent::Failed(error.to_string()));
+                    }
+                },
                 Err(error) => {
                     let _ = events.send(SpeechEvent::Failed(error.to_string()));
                 }
@@ -112,9 +125,13 @@ fn run(
                     thread::sleep(RELEASE_TAIL);
                     drain(&mut mic, &mut transcription, &events);
                     let tail = mic.resampler.flush();
-                    transcription.feed(&tail);
-                    let text = transcription.finish();
-                    let _ = events.send(SpeechEvent::Final(text));
+                    let result = transcription
+                        .feed(&tail)
+                        .and_then(|_| transcription.finish());
+                    let _ = events.send(match result {
+                        Ok(text) => SpeechEvent::Final(text),
+                        Err(error) => SpeechEvent::Failed(error.to_string()),
+                    });
                 }
             }
             Some(ListenCommand::Discard) => listening = None,
@@ -141,11 +158,15 @@ fn drain(
             let _ = events.send(SpeechEvent::Level(rms_level(&frame.samples)));
         }
         let samples = mic.resampler.process(&frame.samples);
-        for event in transcription.feed(&samples) {
-            let _ = events.send(match event {
-                SttEvent::Partial(text) => SpeechEvent::Partial(text),
-                SttEvent::Endpoint(text) => SpeechEvent::Partial(text),
-            });
+        match transcription.feed(&samples) {
+            Ok(updates) => {
+                for SttEvent::Partial(text) in updates {
+                    let _ = events.send(SpeechEvent::Partial(text));
+                }
+            }
+            Err(error) => {
+                let _ = events.send(SpeechEvent::Failed(error.to_string()));
+            }
         }
     }
     any

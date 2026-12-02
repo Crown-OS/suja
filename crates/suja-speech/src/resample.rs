@@ -1,27 +1,28 @@
-use sherpa_onnx::LinearResampler;
-
 use crate::error::SpeechError;
+use crate::util::linear_resample::LinearResample;
 
+/// Converts a stream of samples from one rate to another.
 pub struct Resampler {
-    inner: LinearResampler,
+    inner: LinearResample,
 }
 
 impl Resampler {
     pub fn new(input_rate: i32, output_rate: i32) -> Result<Self, SpeechError> {
-        LinearResampler::create(input_rate, output_rate)
+        LinearResample::for_rates(input_rate, output_rate)
             .map(|inner| Self { inner })
             .ok_or_else(|| SpeechError::Runtime(format!("resampler {input_rate} -> {output_rate}")))
     }
 
-    pub fn process(&self, samples: &[f32]) -> Vec<f32> {
+    pub fn process(&mut self, samples: &[f32]) -> Vec<f32> {
         self.inner.resample(samples, false)
     }
 
-    pub fn flush(&self) -> Vec<f32> {
+    /// The tail of the stream. The resampler then starts again.
+    pub fn flush(&mut self) -> Vec<f32> {
         self.inner.resample(&[], true)
     }
 
-    pub fn reset(&self) {
+    pub fn reset(&mut self) {
         self.inner.reset();
     }
 }

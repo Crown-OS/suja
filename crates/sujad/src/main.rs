@@ -18,8 +18,8 @@ use anyhow::{Context, Result};
 use suja_agent::Agent;
 use suja_proto::AssistantState;
 use suja_router::load_models;
-use suja_speech::tts::SherpaSynthesizer;
-use suja_speech::{ModelPaths, Synthesizer, TtsBackend, TtsOptions};
+use suja_speech::tts::PocketSynthesizer;
+use suja_speech::{ModelPaths, RecognizerOptions, Synthesizer, TtsBackend, TtsOptions};
 use suja_tools::Registry;
 use tokio::sync::{mpsc, watch};
 
@@ -46,11 +46,10 @@ async fn main() -> Result<()> {
     let base_model = models.base.clone();
     let agent = Arc::new(Agent::new(models.base, models.experts, registry));
 
-    let paths = ModelPaths::discover(&config.stt_model_dir, &config.tts.model_dir)
-        .context("speech models")?;
+    let paths = ModelPaths::discover(&config.tts.model_dir).context("speech models")?;
     tracing::info!(?paths, "loading text to speech");
     let synthesizer =
-        SherpaSynthesizer::new(&tts_options(&config, &paths)?).context("load text to speech")?;
+        PocketSynthesizer::new(&tts_options(&config, &paths)?).context("load text to speech")?;
     tracing::info!(sample_rate = synthesizer.sample_rate(), "opening playback");
     let player = Player::start(synthesizer.sample_rate() as u32).context("open playback")?;
     tracing::info!("starting synthesis thread");
@@ -59,7 +58,10 @@ async fn main() -> Result<()> {
 
     let (speech_tx, speech) = mpsc::unbounded_channel();
     tracing::info!("loading speech recognizer");
-    let listen = audio::capture::spawn(&paths, speech_tx).context("speech recognizer")?;
+    let recognizer = RecognizerOptions {
+        prefer_gpu: config.stt_gpu,
+    };
+    let listen = audio::capture::spawn(&recognizer, speech_tx).context("speech recognizer")?;
     tracing::info!("registering the hotkey");
     let (hotkey_tx, hotkeys) = mpsc::unbounded_channel();
     hotkey::spawn(config.hotkey, hotkey_tx).context("register the hotkey")?;
@@ -126,9 +128,6 @@ fn tts_options(config: &Config, paths: &ModelPaths) -> Result<TtsOptions> {
     let backend = match config.tts.backend.as_str() {
         "pocket" => TtsBackend::Pocket {
             reference_voice: resolve_voice(&paths.tts_dir, &config.tts.voice),
-        },
-        "kokoro" => TtsBackend::Kokoro {
-            speaker_id: config.tts.voice.parse().unwrap_or(0),
         },
         other => anyhow::bail!("unknown tts backend `{other}`"),
     };

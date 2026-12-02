@@ -49,6 +49,8 @@ suja-suggest = { path = "crates/suja-suggest" }
 crownos-ipc = { git = "https://github.com/crown-os/crownos-ipc" }
 context-protocol = { git = "https://github.com/crown-os/crownos-visual-context-engine" }
 secrets-core = { path = "../crownos-secrets-manager/crates/secrets-core" }
+# The speech recognizer of crowndictator, so CrownOS has one recognizer and one model.
+streaming-asr = { path = "../crowndictator/crates/streaming-asr", default-features = false }
 secrets-protocol = { path = "../crownos-secrets-manager/crates/secrets-protocol" }
 crownos-config = { git = "https://github.com/crown-os/crownos-config", default-features = false }
 crownui-audio = { package = "audio", git = "https://github.com/crown-os/crownui" }

@@ -1,27 +1,24 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use suja_speech::tts::SherpaSynthesizer;
+use suja_speech::tts::PocketSynthesizer;
 use suja_speech::{Synthesizer, TtsBackend, TtsOptions};
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let backend = args.next().unwrap_or_else(|| "pocket".into());
     let model_dir = PathBuf::from(
         args.next()
-            .context("usage: say <pocket|kokoro> <model dir> [text] [threads]")?,
+            .context("usage: say <pocket model dir> [text] [threads] [output wav]")?,
     );
     let text = args
         .next()
         .unwrap_or_else(|| "Hello, this is Suja speaking.".into());
     let threads = args.next().and_then(|t| t.parse().ok()).unwrap_or(4);
-    let backend = match backend.as_str() {
-        "kokoro" => TtsBackend::Kokoro { speaker_id: 0 },
-        _ => TtsBackend::Pocket {
-            reference_voice: model_dir.join("test_wavs/bria.wav"),
-        },
+    let output = args.next().unwrap_or_else(|| "/tmp/suja-say.wav".into());
+    let backend = TtsBackend::Pocket {
+        reference_voice: model_dir.join("test_wavs/bria.wav"),
     };
-    let synthesizer = SherpaSynthesizer::new(&TtsOptions {
+    let mut synthesizer = PocketSynthesizer::new(&TtsOptions {
         model_dir,
         backend,
         threads,
@@ -54,7 +51,7 @@ fn main() -> Result<()> {
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer = hound::WavWriter::create("/tmp/suja-say.wav", spec)?;
+    let mut writer = hound::WavWriter::create(&output, spec)?;
     for sample in &pcm.samples {
         writer.write_sample((sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)?;
     }

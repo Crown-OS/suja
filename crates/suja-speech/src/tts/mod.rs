@@ -1,8 +1,8 @@
-mod sherpa;
+mod pocket;
 
 use std::path::PathBuf;
 
-pub use sherpa::SherpaSynthesizer;
+pub use pocket::PocketSynthesizer;
 
 use crate::error::SpeechError;
 
@@ -14,8 +14,8 @@ pub struct Pcm {
 
 #[derive(Clone, Debug)]
 pub enum TtsBackend {
+    /// Pocket TTS, which speaks in the voice of a reference recording.
     Pocket { reference_voice: PathBuf },
-    Kokoro { speaker_id: i32 },
 }
 
 #[derive(Clone, Debug)]
@@ -26,10 +26,11 @@ pub struct TtsOptions {
     pub speed: f32,
 }
 
+/// Gets each piece of audio while the synthesis runs. Returning `false` stops it.
 pub type ChunkSink = Box<dyn FnMut(&[f32]) -> bool + Send + 'static>;
 
 pub trait Synthesizer: Send {
     fn sample_rate(&self) -> i32;
 
-    fn synthesize(&self, text: &str, on_chunk: ChunkSink) -> Result<Pcm, SpeechError>;
+    fn synthesize(&mut self, text: &str, on_chunk: ChunkSink) -> Result<Pcm, SpeechError>;
 }

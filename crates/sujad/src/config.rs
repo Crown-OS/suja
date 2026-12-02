@@ -15,7 +15,9 @@ pub struct Config {
     /// The base model and the experts. Without it, `model_file` on llama.cpp is the base.
     pub model: Option<ModelConfig>,
     pub model_file: String,
-    pub stt_model_dir: String,
+    /// Runs speech recognition on the NVIDIA GPU (package onnxruntime-cuda). Off by
+    /// default, so the GPU memory stays for the language model.
+    pub stt_gpu: bool,
     pub tts: TtsConfig,
     pub searxng_url: Option<String>,
     pub brave_api_key: Option<String>,
@@ -50,7 +52,7 @@ impl Default for Config {
             hotkey: Keybind::new(Mods::META, None),
             model: None,
             model_file: LlamaConfig::default().model_file,
-            stt_model_dir: "sherpa-onnx-streaming-zipformer-en-2023-06-26".to_owned(),
+            stt_gpu: false,
             tts: TtsConfig::default(),
             searxng_url: None,
             brave_api_key: None,

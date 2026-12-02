@@ -1,173 +1,112 @@
-use std::path::Path;
+//! Streaming speech recognition with the recognizer of crowndictator (`streaming-asr`, the
+//! Nemotron Speech Streaming model), so CrownOS has one recognizer and one model download.
+//! The model is in `~/.cache/crowndictator/models` or on the Hugging Face hub.
 
-use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream};
+use streaming_asr::{StreamingRecognizer, Transcript};
 
-use crate::SPEECH_SAMPLE_RATE;
 use crate::error::SpeechError;
-use crate::models::require;
+use crate::util::onnx_runtime;
 
-const TAIL_PADDING_SAMPLES: usize = (SPEECH_SAMPLE_RATE as usize) * 4 / 5;
-const HEAD_PADDING_SAMPLES: usize = (SPEECH_SAMPLE_RATE as usize) * 3 / 10;
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct RecognizerOptions {
-    pub threads: i32,
-    pub quantized: bool,
-    pub endpoint_trailing_silence_seconds: f32,
-    pub endpoint_trailing_silence_after_text_seconds: f32,
-    pub endpoint_max_utterance_seconds: f32,
-}
-
-impl Default for RecognizerOptions {
-    fn default() -> Self {
-        Self {
-            threads: 2,
-            quantized: true,
-            endpoint_trailing_silence_seconds: 2.4,
-            endpoint_trailing_silence_after_text_seconds: 0.6,
-            endpoint_max_utterance_seconds: 20.0,
-        }
-    }
+    /// Runs the model on the NVIDIA GPU when CUDA starts (package onnxruntime-cuda), else
+    /// on the CPU. Off by default: the GPU memory stays for the language model.
+    pub prefer_gpu: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SttEvent {
+    /// The text of the utterance so far. Its last words can still change.
     Partial(String),
-    Endpoint(String),
 }
 
 pub struct Recognizer {
-    inner: OnlineRecognizer,
+    inner: StreamingRecognizer,
 }
 
 impl Recognizer {
-    pub fn new(model_dir: &Path, options: &RecognizerOptions) -> Result<Self, SpeechError> {
-        let mut config = OnlineRecognizerConfig::default();
-        config.model_config.transducer.encoder =
-            Some(transducer_file(model_dir, "encoder", options.quantized)?);
-        config.model_config.transducer.decoder =
-            Some(transducer_file(model_dir, "decoder", options.quantized)?);
-        config.model_config.transducer.joiner =
-            Some(transducer_file(model_dir, "joiner", options.quantized)?);
-        config.model_config.tokens = Some(require(&model_dir.join("tokens.txt"))?);
-        config.model_config.num_threads = options.threads;
-        config.model_config.provider = Some("cpu".into());
-        config.decoding_method = Some("greedy_search".into());
-        config.enable_endpoint = true;
-        config.rule1_min_trailing_silence = options.endpoint_trailing_silence_seconds;
-        config.rule2_min_trailing_silence = options.endpoint_trailing_silence_after_text_seconds;
-        config.rule3_min_utterance_length = options.endpoint_max_utterance_seconds;
-        let inner = OnlineRecognizer::create(&config)
-            .ok_or_else(|| SpeechError::Runtime("streaming recognizer failed to load".into()))?;
-        Ok(Self { inner })
+    pub fn load(options: &RecognizerOptions) -> Result<Self, SpeechError> {
+        onnx_runtime::environment()?;
+        Ok(Self {
+            inner: StreamingRecognizer::load(options.prefer_gpu)?,
+        })
     }
 
-    fn padded_stream(&self) -> OnlineStream {
-        let stream = self.inner.create_stream();
-        stream.accept_waveform(SPEECH_SAMPLE_RATE, &vec![0.0f32; HEAD_PADDING_SAMPLES]);
-        stream
-    }
-
-    pub fn transcription(&self) -> Transcription<'_> {
+    pub fn transcription(&mut self) -> Transcription<'_> {
         Transcription {
-            recognizer: self,
-            stream: self.padded_stream(),
-            committed: String::new(),
+            recognizer: &mut self.inner,
+            stable: String::new(),
             last_text: String::new(),
         }
     }
 }
 
 pub struct Transcription<'r> {
-    recognizer: &'r Recognizer,
-    stream: OnlineStream,
-    committed: String,
+    recognizer: &'r mut StreamingRecognizer,
+    /// The words that the recognizer does not change again.
+    stable: String,
     last_text: String,
 }
 
 impl Transcription<'_> {
-    pub fn feed(&mut self, samples: &[f32]) -> Vec<SttEvent> {
-        self.stream.accept_waveform(SPEECH_SAMPLE_RATE, samples);
-        self.drain(false)
+    /// Takes 16 kHz samples.
+    pub fn feed(&mut self, samples: &[f32]) -> Result<Vec<SttEvent>, SpeechError> {
+        let Some(transcript) = self.recognizer.push_audio(samples)? else {
+            return Ok(Vec::new());
+        };
+        let text = append_transcript(&mut self.stable, transcript);
+        if text == self.last_text {
+            return Ok(Vec::new());
+        }
+        self.last_text.clone_from(&text);
+        Ok(vec![SttEvent::Partial(text)])
     }
 
-    pub fn finish(&mut self) -> String {
-        let tail = vec![0.0f32; TAIL_PADDING_SAMPLES];
-        self.stream.accept_waveform(SPEECH_SAMPLE_RATE, &tail);
-        self.stream.input_finished();
-        let events = self.drain(true);
-        let text = events
-            .into_iter()
-            .next_back()
-            .map(|event| match event {
-                SttEvent::Endpoint(text) | SttEvent::Partial(text) => text,
-            })
-            .unwrap_or_default();
-        self.stream = self.recognizer.padded_stream();
-        self.committed.clear();
+    /// Ends the utterance and gives all its text. The next utterance starts empty.
+    pub fn finish(&mut self) -> Result<String, SpeechError> {
+        let transcript = self.recognizer.finish()?;
+        let text = append_transcript(&mut self.stable, transcript);
+        self.reset()?;
+        Ok(text)
+    }
+
+    pub fn reset(&mut self) -> Result<(), SpeechError> {
+        self.recognizer.begin()?;
+        self.stable.clear();
         self.last_text.clear();
-        text
-    }
-
-    pub fn reset(&mut self) {
-        self.stream = self.recognizer.padded_stream();
-        self.committed.clear();
-        self.last_text.clear();
-    }
-
-    fn drain(&mut self, force_endpoint: bool) -> Vec<SttEvent> {
-        let recognizer = &self.recognizer.inner;
-        let mut events = Vec::new();
-        while recognizer.is_ready(&self.stream) {
-            recognizer.decode(&self.stream);
-        }
-        let current = recognizer
-            .get_result(&self.stream)
-            .map(|result| result.text.trim().to_owned())
-            .unwrap_or_default();
-        let text = join_words(&self.committed, &current);
-        if force_endpoint {
-            if !text.is_empty() {
-                events.push(SttEvent::Endpoint(text));
-            }
-            return events;
-        }
-        if recognizer.is_endpoint(&self.stream) {
-            self.committed = text.clone();
-            recognizer.reset(&self.stream);
-            if text != self.last_text {
-                events.push(SttEvent::Partial(text.clone()));
-                self.last_text = text;
-            }
-        } else if text != self.last_text {
-            events.push(SttEvent::Partial(text.clone()));
-            self.last_text = text;
-        }
-        events
+        Ok(())
     }
 }
 
-fn transducer_file(model_dir: &Path, part: &str, quantized: bool) -> Result<String, SpeechError> {
-    let wanted_suffix = if quantized { ".int8.onnx" } else { ".onnx" };
-    let entries = std::fs::read_dir(model_dir)
-        .map_err(|e| SpeechError::MissingModel(format!("{}: {e}", model_dir.display())))?;
-    let mut candidates: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with(part) && name.ends_with(wanted_suffix))
-        .filter(|name| quantized || !name.ends_with(".int8.onnx"))
-        .collect();
-    candidates.sort();
-    let name = candidates.into_iter().next().ok_or_else(|| {
-        SpeechError::MissingModel(format!("{part}*{wanted_suffix} in {}", model_dir.display()))
-    })?;
-    require(&model_dir.join(name))
+/// Adds the newly stable words to `stable` and gives the text with the guess after it.
+fn append_transcript(stable: &mut String, transcript: Transcript<'_>) -> String {
+    stable.push_str(transcript.newly_stable);
+    format!("{stable}{}", transcript.unstable).trim().to_owned()
 }
 
-fn join_words(committed: &str, current: &str) -> String {
-    match (committed.is_empty(), current.is_empty()) {
-        (true, _) => current.to_owned(),
-        (false, true) => committed.to_owned(),
-        (false, false) => format!("{committed} {current}"),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_words_add_up_and_the_guess_follows_them() {
+        let mut stable = String::new();
+        let first = append_transcript(
+            &mut stable,
+            Transcript {
+                newly_stable: "hello",
+                unstable: " wor",
+            },
+        );
+        assert_eq!(first, "hello wor");
+        let second = append_transcript(
+            &mut stable,
+            Transcript {
+                newly_stable: " world",
+                unstable: "",
+            },
+        );
+        assert_eq!(second, "hello world");
+        assert_eq!(stable, "hello world");
     }
 }
