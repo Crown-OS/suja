@@ -295,6 +295,11 @@ impl Orchestrator {
                     }
                 }
             }
+            HoldAction::Abandon => {
+                if !self.overlay.is_shown() {
+                    self.overlay.cancel_work();
+                }
+            }
             HoldAction::StartRecording => {
                 if let Some(output) = self.overlay.hold() {
                     self.emit_overlay(output);

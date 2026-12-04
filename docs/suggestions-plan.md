@@ -28,7 +28,7 @@ Paths are relative to `CrownOS/crownos/`. `compositor/` means `crownpositor/comp
 | Part | State | Where |
 |---|---|---|
 | Super tap and hold through `crownos_keybind_v1`, app `org.crownos.Suja`, action `talk` | Built. The compositor sends `pressed`, `released` and `cancelled`; suja measures the time | `crates/sujad/src/hotkey.rs`, `hold.rs:15-16` |
-| Tap (release before 1 s) | Sends `HotkeyTapped`, and nothing acts on it. crownbar ignores it | `orchestrator.rs:177`, `crownbar/crates/integrations/src/assistant.rs:159` |
+| Tap (release before 500 ms) | Sends `HotkeyTapped`, and nothing acts on it. crownbar ignores it | `orchestrator.rs:177`, `crownbar/crates/integrations/src/assistant.rs:159` |
 | Hold (mic opens at 1 s, a release after 2 s sends the turn) | Built, not tried with a real voice | `orchestrator.rs:178-194` |
 | Screen context for a turn: focused window, selection, clipboard | Selection and clipboard work. The focused window is always `None` | `crates/suja-context/` |
 | Agent loop: 9 tools, 3 hops, confirm with yes, hand-off to Claude Code or Codex | Built. The CLI experts run read-only (`Read,Grep,Glob,WebSearch,WebFetch`, `--strict-mcp-config`) | `suja-agent`, `suja-model-cli/src/backend.rs:34-88` |

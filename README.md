@@ -74,7 +74,7 @@ suja choose 1                           # pick pill 1 of the open overlay
 
 The hotkey is `Super` by default. sujad asks crownpositor for it through `crownos_keybind_v1`, and the user can change it in Settings > Keybinds > Applications.
 
-- Tap it (release before 1 s): sujad sends the `HotkeyTapped` event.
+- Tap it (release before 500 ms): sujad sends the `HotkeyTapped` event. A release from 500 ms to 1 s does nothing.
 - Hold it: the microphone opens at 1 s. Release at 2 s or later to send what you said. An earlier release drops it.
 - Press another key or a mouse button while you hold it: the recording is dropped, and the other chord works as usual.
 

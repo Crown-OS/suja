@@ -1,6 +1,8 @@
 //! What a press of the hotkey means, from how long the user holds it.
 //!
-//! - A release before [`RECORD_AFTER`] is a tap.
+//! - A release before [`TAP_BEFORE`] is a tap.
+//! - A release from [`TAP_BEFORE`] to [`RECORD_AFTER`] does nothing, and the
+//!   work of the press stops.
 //! - At [`RECORD_AFTER`] the microphone opens.
 //! - A release at [`SEND_AFTER`] or later sends the recording to the
 //!   assistant. An earlier release drops it.
@@ -12,6 +14,7 @@
 
 use std::time::{Duration, Instant};
 
+pub const TAP_BEFORE: Duration = Duration::from_millis(500);
 pub const RECORD_AFTER: Duration = Duration::from_secs(1);
 pub const SEND_AFTER: Duration = Duration::from_secs(2);
 
@@ -27,6 +30,8 @@ pub enum HoldAction {
         at: Instant,
     },
     Tap,
+    /// A release too late for a tap and too early for the microphone.
+    Abandon,
     StartRecording,
     SendRecording,
     DropRecording,
@@ -84,9 +89,11 @@ impl HoldTracker {
     pub fn released(&mut self, now: Instant) -> Option<HoldAction> {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => None,
-            Phase::Held { since, .. } => {
-                (now.duration_since(since) < RECORD_AFTER).then_some(HoldAction::Tap)
-            }
+            Phase::Held { since, .. } => Some(if now.duration_since(since) < TAP_BEFORE {
+                HoldAction::Tap
+            } else {
+                HoldAction::Abandon
+            }),
             Phase::Recording { since } => Some(if now.duration_since(since) >= SEND_AFTER {
                 HoldAction::SendRecording
             } else {
@@ -136,6 +143,19 @@ mod tests {
         assert_eq!(
             held_for(&mut tracker, Duration::from_millis(300)),
             Some(HoldAction::Tap)
+        );
+    }
+
+    #[test]
+    fn a_release_after_the_tap_limit_is_not_a_tap() {
+        let mut tracker = HoldTracker::default();
+        assert_eq!(
+            held_for(&mut tracker, TAP_BEFORE),
+            Some(HoldAction::Abandon)
+        );
+        assert_eq!(
+            held_for(&mut tracker, Duration::from_millis(900)),
+            Some(HoldAction::Abandon)
         );
     }
 
