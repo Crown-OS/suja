@@ -248,6 +248,67 @@ impl Agent {
         Ok(report)
     }
 
+    /// Runs `call`, which the user chose without words, such as a suggestion pill, as a turn
+    /// for `request`. A question from the tool is spoken as it is. Otherwise the base model
+    /// reports the result.
+    pub async fn run_chosen(
+        &self,
+        request: &str,
+        call: ToolCall,
+        cancel: CancellationToken,
+        mut on_event: impl FnMut(TurnEvent),
+    ) -> Result<TurnReport, AgentError> {
+        let mut conversation = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                on_event(TurnEvent::Finished(FinishReason::Cancelled));
+                return Ok(TurnReport {
+                    finish: Some(FinishReason::Cancelled),
+                    ..TurnReport::default()
+                });
+            }
+            conversation = self.conversation.lock() => conversation,
+        };
+        self.make_room(&mut conversation);
+        let mut report = TurnReport::default();
+        let mut context = TurnContext {
+            cancel: &cancel,
+            report: &mut report,
+            on_event: &mut on_event,
+            audio: None,
+        };
+        conversation.transcript.push(Entry::User(format!(
+            "{}{request}",
+            user_turn_prefix(chrono::Local::now(), None)
+        )));
+        conversation
+            .transcript
+            .push(Entry::Assistant(AssistantReply {
+                tool_calls: vec![call.clone()],
+                ..AssistantReply::default()
+            }));
+        context.report.tool_calls.push(call.clone());
+        (context.on_event)(TurnEvent::ToolCall(call.clone()));
+        let (results, question) = self
+            .run_calls(
+                std::slice::from_ref(&call),
+                &mut conversation.pending_confirmation,
+                &mut context,
+            )
+            .await;
+        conversation.transcript.push(Entry::ToolResults(results));
+        let finish = match question {
+            Some(question) => {
+                say(&question, &mut conversation.transcript, &mut context);
+                FinishReason::EndOfTurn
+            }
+            None => self.base_turn(&mut conversation, &mut context).await?,
+        };
+        report.finish = Some(finish);
+        on_event(TurnEvent::Finished(finish));
+        Ok(report)
+    }
+
     async fn base_turn(
         &self,
         conversation: &mut Conversation,

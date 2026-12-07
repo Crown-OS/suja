@@ -21,4 +21,5 @@ Plan for suggestions and agent tasks: docs/suggestions-plan.md
   - [ ] S1b OCR for windows with no tree text, notifications, full nested test with a vault
   - [x] S3 `suja-overlay`, `suja tap`, nested test
   - [ ] S3 crownbar orb states, overlay excluded from capture (needs crownui)
+  - [x] S4 interim: a chosen pill runs its task through `desktop_task` (nested test: the pull-request pill ran and Suja spoke the result)
   - [ ] S4 tasks, S5 secrets flows, S6 release

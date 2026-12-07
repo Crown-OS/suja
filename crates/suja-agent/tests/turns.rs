@@ -296,3 +296,97 @@ async fn a_question_from_a_tool_is_spoken_as_it_is() {
     assert!(third.contains(&TurnEvent::Text("Sent it.".into())));
     assert_eq!(base.requests().len(), 2);
 }
+
+/// Gives back what it was asked to do.
+struct Echo;
+
+#[async_trait::async_trait]
+impl Tool for Echo {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "echo",
+            description: "Repeats the task.",
+            parameters: json!({"type": "object", "properties": {"task": {"type": "string"}}}),
+        }
+    }
+
+    async fn call(&self, arguments: serde_json::Value) -> Result<ToolOutcome, ToolError> {
+        let task = arguments["task"].as_str().unwrap_or_default().to_owned();
+        Ok(ToolOutcome::success("Done", format!("did: {task}")))
+    }
+}
+
+fn chosen(name: &str) -> ToolCall {
+    ToolCall {
+        id: "suggestion-1".into(),
+        name: name.into(),
+        arguments: json!({"task": "fill the keys"}),
+    }
+}
+
+async fn run_chosen(agent: &Agent, call: ToolCall) -> Vec<TurnEvent> {
+    let mut events = Vec::new();
+    let result = agent
+        .run_chosen(
+            "I chose: Fill 2 keys",
+            call,
+            CancellationToken::new(),
+            |event| events.push(event),
+        )
+        .await;
+    assert!(result.is_ok(), "{result:?}");
+    events
+}
+
+#[tokio::test]
+async fn a_chosen_call_runs_first_and_the_model_reports_its_result() {
+    let base = ScriptedModel::with_replies(vec![vec![
+        ModelEvent::Text("I filled the keys.".into()),
+        finished(FinishReason::EndOfTurn),
+    ]]);
+    let mut registry = Registry::default();
+    registry.register(Echo);
+    let agent = Agent::new(base.clone(), Vec::new(), Arc::new(registry));
+
+    let events = run_chosen(&agent, chosen("echo")).await;
+    assert!(matches!(events.first(), Some(TurnEvent::ToolCall(call)) if call.name == "echo"));
+    assert!(events.contains(&TurnEvent::Text("I filled the keys.".into())));
+    assert_eq!(
+        events.last(),
+        Some(&TurnEvent::Finished(FinishReason::EndOfTurn))
+    );
+
+    let requests = base.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(matches!(
+        requests[0].transcript.as_slice(),
+        [
+            Entry::User(request),
+            Entry::Assistant(reply),
+            Entry::ToolResults(results),
+        ] if request.ends_with("I chose: Fill 2 keys")
+            && reply.tool_calls[0].id == "suggestion-1"
+            && results[0].call_id == "suggestion-1"
+            && results[0].content == "did: fill the keys"
+    ));
+}
+
+#[tokio::test]
+async fn a_question_from_a_chosen_call_waits_for_a_spoken_yes() {
+    let base = ScriptedModel::with_replies(vec![vec![
+        ModelEvent::Text("Sent it.".into()),
+        finished(FinishReason::EndOfTurn),
+    ]]);
+    let mut registry = Registry::default();
+    registry.register(TwoQuestions {
+        yes_count: AtomicUsize::new(1),
+    });
+    let agent = Agent::new(base.clone(), Vec::new(), Arc::new(registry));
+
+    let first = run_chosen(&agent, chosen("send")).await;
+    assert!(first.contains(&TurnEvent::Text("Should I type the message?".into())));
+    assert!(base.requests().is_empty());
+
+    let second = turn(&agent, "yes").await;
+    assert!(second.contains(&TurnEvent::Text("Sent it.".into())));
+}

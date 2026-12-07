@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use suja_agent::{Agent, TurnEvent};
-use suja_desktop::Progress;
-use suja_model::AudioInput;
+use suja_agent::{Agent, AgentError, TurnEvent, TurnReport};
+use suja_desktop::{DESKTOP_TASK_TOOL, Progress};
+use suja_model::{AudioInput, ToolCall};
 use suja_proto::AssistantState;
 use suja_proto::protocol::{self, Event};
 use suja_speech::SentenceChunker;
@@ -20,6 +20,8 @@ use crate::overlay::{Outcome, Output, OverlaySession, Update};
 use crate::suggest::{Prepared, Suggester};
 use crate::tts_thread::{TtsEvent, TtsHandle};
 use crate::turn::TurnClock;
+
+type TurnEventSink = Box<dyn FnMut(TurnEvent) + Send>;
 
 pub struct Inputs {
     pub requests: mpsc::UnboundedReceiver<Request>,
@@ -244,13 +246,25 @@ impl Orchestrator {
             .feedback(&outcome.pack, &outcome.shown, outcome.chosen);
     }
 
-    /// Agent tasks run in the agent workspace, which milestone S4 adds. Until
-    /// then the choice is only logged and reported.
-    fn start_task(&self, pill: suja_suggest::Suggestion) {
+    /// Runs the task of a chosen pill as a desktop task. Its result is spoken
+    /// like the answer to a voice request, and a question from the task waits
+    /// for a spoken yes.
+    fn start_task(&mut self, pill: suja_suggest::Suggestion) {
         tracing::info!(label = %pill.label, kind = %pill.kind, secrets = ?pill.secrets, "task chosen");
-        self.emit(Event::Failure(protocol::Failure {
-            message: format!("Agent tasks are not available yet: {}", pill.label),
+        self.cancel_turn();
+        self.release_at = Some(tokio::time::Instant::now());
+        self.emit(Event::FinalTranscript(protocol::FinalTranscript {
+            text: pill.label.clone(),
         }));
+        let request = format!("I chose the suggestion \"{}\".", pill.label);
+        let call = ToolCall {
+            id: format!("suggestion-{}", self.next_turn),
+            name: DESKTOP_TASK_TOOL.to_owned(),
+            arguments: serde_json::json!({ "task": pill.task }),
+        };
+        self.spawn_turn(move |agent, cancel, on_event| async move {
+            agent.run_chosen(&request, call, cancel, on_event).await
+        });
     }
 
     fn on_hotkey(&mut self, event: HotkeyEvent) -> Result<()> {
@@ -437,6 +451,21 @@ impl Orchestrator {
     }
 
     fn run_turn(&mut self, text: String, audio: Option<AudioInput>) {
+        let context = self.services.context.clone();
+        self.spawn_turn(move |agent, cancel, on_event| async move {
+            let screen = context.snapshot().await.render();
+            agent
+                .turn_with_audio(&text, screen.as_deref(), audio, cancel, on_event)
+                .await
+        });
+    }
+
+    /// Starts a turn and runs `run` for it in the background.
+    fn spawn_turn<Run, Running>(&mut self, run: Run)
+    where
+        Run: FnOnce(Arc<Agent>, CancellationToken, TurnEventSink) -> Running + Send + 'static,
+        Running: Future<Output = Result<TurnReport, AgentError>> + Send + 'static,
+    {
         let turn_id = self.begin_turn();
         let Some(turn) = self.turn.as_mut() else {
             return;
@@ -444,17 +473,14 @@ impl Orchestrator {
         turn.clock.mark_llm_start();
         let cancel = turn.cancel.clone();
         let agent = self.services.agent.clone();
-        let context = self.services.context.clone();
         let events = self.turn_events.clone();
         self.set_state(AssistantState::Thinking);
         tokio::spawn(async move {
-            let screen = context.snapshot().await.render();
-            let result = agent
-                .turn_with_audio(&text, screen.as_deref(), audio, cancel, |event| {
-                    let _ = events.send((turn_id, event));
-                })
-                .await;
-            if let Err(error) = result {
+            let sink = events.clone();
+            let on_event: TurnEventSink = Box::new(move |event| {
+                let _ = sink.send((turn_id, event));
+            });
+            if let Err(error) = run(agent, cancel, on_event).await {
                 tracing::error!(%error, turn_id, "turn failed");
                 let _ = events.send((
                     turn_id,

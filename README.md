@@ -116,6 +116,10 @@ Your own browser windows keep your profile and logins. Chrome must start with
 Suja can read web pages but cannot click on them. Chrome does not take typed text from Suja: to
 fill a web form, type it yourself or use the agent browser.
 
+When you choose a suggestion pill, its task goes to `desktop_task` the same way, and Suja speaks
+the result. A question from the task waits for a spoken yes. Until milestone S4 of
+`docs/suggestions-plan.md` adds the SDK executors, pill tasks run on this desktop agent.
+
 The `desktop` section of `suja.ron` turns the tasks off, picks the expert that drives them and
 the vision model, and sets the limits.
 
