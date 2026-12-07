@@ -11,6 +11,7 @@ members = [
   "crates/suja-model-cli",
   "crates/suja-router",
   "crates/suja-tools",
+  "crates/suja-desktop",
   "crates/suja-agent",
   "crates/suja-context",
   "crates/suja-suggest",
@@ -42,6 +43,7 @@ suja-model-cli = { path = "crates/suja-model-cli" }
 suja-router = { path = "crates/suja-router" }
 suja-model-llama = { path = "crates/suja-model-llama" }
 suja-tools = { path = "crates/suja-tools" }
+suja-desktop = { path = "crates/suja-desktop" }
 suja-agent = { path = "crates/suja-agent" }
 suja-context = { path = "crates/suja-context" }
 suja-suggest = { path = "crates/suja-suggest" }
@@ -57,6 +59,8 @@ crownui-audio = { package = "audio", git = "https://github.com/crown-os/crownui"
 crownui = { git = "https://github.com/crown-os/crownui", default-features = false, features = ["wayland", "impeller", "static", "tokio"] }
 crownos-protocols = { git = "https://github.com/crown-os/crownos-protocols", features = ["client"] }
 crownos-clipboard = { git = "https://github.com/crown-os/crownos-clipboard", default-features = false }
+crownos-computer-use-protocol = { git = "https://github.com/crown-os/crownos-computer-use" }
+crownos-ui-elements = { git = "https://github.com/crown-os/crownos-computer-use" }
 wayland-client = "0.31"
 
 serde = { version = "1", features = ["derive"] }
@@ -84,6 +88,9 @@ audio = { path = "../crownui/audio" }
 crownui = { path = "../crownui/crownui" }
 [patch."https://github.com/crown-os/crownos-protocols"]
 crownos-protocols = { path = "../crownos-protocols" }
+[patch."https://github.com/crown-os/crownos-computer-use"]
+crownos-computer-use-protocol = { path = "../crownos-computer-use/crates/protocol" }
+crownos-ui-elements = { path = "../crownos-computer-use/crates/elements" }
 [patch."https://github.com/crown-os/crownos-clipboard"]
 crownos-clipboard = { path = "../crownos-clipboard" }
 

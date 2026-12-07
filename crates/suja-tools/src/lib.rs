@@ -14,6 +14,7 @@ pub mod web;
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 pub use error::ToolError;
 pub use outcome::ToolOutcome;
@@ -32,6 +33,28 @@ pub trait Tool: Send + Sync {
     async fn call(&self, arguments: Value) -> Result<ToolOutcome, ToolError>;
     async fn call_confirmed(&self, arguments: Value) -> Result<ToolOutcome, ToolError> {
         self.call(arguments).await
+    }
+
+    /// Runs the call until `cancel` fires. A tool that must clean up when it is cancelled
+    /// overrides this.
+    async fn run(
+        &self,
+        arguments: Value,
+        confirmed: bool,
+        cancel: CancellationToken,
+    ) -> Result<ToolOutcome, ToolError> {
+        let call = async {
+            if confirmed {
+                self.call_confirmed(arguments).await
+            } else {
+                self.call(arguments).await
+            }
+        };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(ToolOutcome::failure("cancelled by the user")),
+            outcome = call => outcome,
+        }
     }
 }
 

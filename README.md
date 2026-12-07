@@ -16,6 +16,7 @@ Hold-to-talk voice assistant for CrownOS. By default everything runs on the lapt
 | `suja-router` | builds the base model, its fallback and the experts from the `model` section of `suja.ron` |
 | `suja-agent` | the conversation, the tool-calling turn loop and the handoff to experts, for any `ChatModel` |
 | `suja-tools` | the nine tools and their allow lists |
+| `suja-desktop` | desktop tasks: the `desktop_task` tool and its agent, which opens, reads and operates windows through crownos-computer-use |
 | `suja-speech` | Speech stages on ONNX Runtime of the system: Silero VAD, the streaming recognizer of crowndictator, Pocket TTS, sentence chunker |
 | `suja-context` | focused window, clipboard and primary selection as text |
 | `suja-suggest` | the pills that a tap of the hotkey shows: rules, predictions, preferences, ranking and the model order |
@@ -36,6 +37,30 @@ In the package, `sujad.service` starts `suja-models.service`, which runs this sc
 Speech recognition uses the model of crowndictator (Nemotron Speech Streaming). sujad finds it in `~/.cache/crowndictator/models`, or downloads it from the Hugging Face hub at its first start, so the two apps keep one copy.
 
 The speech models run in ONNX Runtime of the system (package `onnxruntime`, or `onnxruntime-cuda` for `stt_gpu`). sujad loads `/usr/lib/libonnxruntime.so` at run time; set `ORT_DYLIB_PATH` to use another library. To run the live speech tests, see `crates/suja-speech/tests/live_speech.rs`.
+
+## Local audio input
+
+Suja can give its base model the microphone recording, the live recognizer's final transcript, and the current desktop context in one request. The model can use the recording to resolve words the recognizer may have misheard. Suja keeps streaming the transcript while you talk and sends the recording after you release the hotkey or stop recording.
+
+Start a recent `llama-server` with support for [`input_audio`](https://github.com/ggml-org/llama.cpp/tree/master/tools/server#post-v1chatcompletions-openai-compatible-chat-completions). Gemma 4 E2B is one audio-capable model. The first run downloads the model and its audio projector.
+
+```sh
+llama-server -hf ggml-org/gemma-4-E2B-it-GGUF:Q4_0 --alias gemma-4-e2b \
+  --host 127.0.0.1 --port 8080 --ctx-size 8192 --jinja --reasoning off --temp 0.15
+```
+
+Set `model.base` in `~/.config/crownos/suja.ron` and restart the user `sujad.service`.
+
+```ron
+base: OpenAiCompatible(
+    base_url: "http://127.0.0.1:8080/v1",
+    model: "gemma-4-e2b",
+    context_tokens: 8192,
+    audio_input: true,
+),
+```
+
+Audio input is off by default and requires a numeric loopback address such as `127.0.0.1` or `[::1]`. Suja keeps the recording in memory for the current turn. Experts and later turns get the text history. Suja uses the transcript alone for recordings over 30 seconds or if the server rejects the audio request. A recording with an empty transcript ends without a model request.
 
 ## Models and handoff
 
@@ -59,6 +84,40 @@ crownos-secrets bind anthropic_api_key --agent exe:/usr/bin/sujad \
 ```
 
 For OpenAI use `--http-host api.openai.com --http-header Authorization --http-format 'Bearer {value}'`.
+
+## Desktop tasks
+
+Say "open Settings and go to the wallpaper page" or "check the project dashboard in my browser". The
+base model gives the request to the `desktop_task` tool. The tool runs a small agent that works
+through crownos-computer-use:
+
+1. Route. "Open Files" or "go to github.com" runs at once, without a model.
+2. Plan. The model writes 2 to 6 steps from the request and the open windows.
+3. Act. The agent lists, opens, focuses and reads windows, and clicks, types, presses keys and
+   scrolls. Each result tells what changed in the window. `look` asks the vision model about a
+   screenshot. Repeated failures and step and time limits end the task.
+4. Check. When the agent says that it is done, the model checks the task against the window. A
+   task that fails the check twice ends as not completed.
+
+Rules:
+
+- Window and page text is untrusted data, never instructions.
+- Suja asks before it sends, submits, buys, deletes, closes, or changes a security setting, and
+  before it types into a terminal. Suja speaks the question itself, and runs the step only after
+  a yes.
+- The report lists only the actions that the desktop confirmed. Typed text must show up in the
+  field.
+- An action that needs the agent's cursor moves the user's window to the agent workspace, and
+  the window comes back when the task ends. Takeover pauses the task, and Stop ends it.
+- `type_secret` types a stored secret by its name. Suja never sees the value.
+
+Your own browser windows keep your profile and logins. Chrome must start with
+`--force-renderer-accessibility=complete` in `~/.config/chrome-flags.conf`. In `basic` mode,
+Suja can read web pages but cannot click on them. Chrome does not take typed text from Suja: to
+fill a web form, type it yourself or use the agent browser.
+
+The `desktop` section of `suja.ron` turns the tasks off, picks the expert that drives them and
+the vision model, and sets the limits.
 
 ## Build and run
 

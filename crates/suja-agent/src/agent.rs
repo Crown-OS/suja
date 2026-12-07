@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use suja_model::{
-    AssistantReply, CancellationToken, ChatModel, Entry, Expert, FinishReason, ModelError,
-    ModelEvent, ToolCall, ToolResult, ToolSpec, TurnRequest,
+    AssistantReply, AudioInput, CancellationToken, ChatModel, Entry, Expert, FinishReason,
+    ModelError, ModelEvent, ToolCall, ToolResult, ToolSpec, TurnRequest,
 };
 use suja_tools::{Registry, ToolOutcome};
 use tokio::sync::Mutex;
@@ -65,6 +65,7 @@ struct TurnContext<'turn, OnEvent> {
     cancel: &'turn CancellationToken,
     report: &'turn mut TurnReport,
     on_event: &'turn mut OnEvent,
+    audio: Option<Arc<AudioInput>>,
 }
 
 pub struct Agent {
@@ -139,6 +140,7 @@ impl Agent {
             cancel: &cancel,
             report: &mut report,
             on_event: &mut |_| {},
+            audio: None,
         };
         let (_, finish) = self
             .generate(Role::Base, &conversation.transcript, &mut context)
@@ -153,15 +155,38 @@ impl Agent {
         user_text: &str,
         screen_context: Option<&str>,
         cancel: CancellationToken,
+        on_event: impl FnMut(TurnEvent),
+    ) -> Result<TurnReport, AgentError> {
+        self.turn_with_audio(user_text, screen_context, None, cancel, on_event)
+            .await
+    }
+
+    pub async fn turn_with_audio(
+        &self,
+        user_text: &str,
+        screen_context: Option<&str>,
+        audio: Option<AudioInput>,
+        cancel: CancellationToken,
         mut on_event: impl FnMut(TurnEvent),
     ) -> Result<TurnReport, AgentError> {
-        let mut conversation = self.conversation.lock().await;
+        let mut conversation = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                on_event(TurnEvent::Finished(FinishReason::Cancelled));
+                return Ok(TurnReport {
+                    finish: Some(FinishReason::Cancelled),
+                    ..TurnReport::default()
+                });
+            }
+            conversation = self.conversation.lock() => conversation,
+        };
         self.make_room(&mut conversation);
         let mut report = TurnReport::default();
         let mut context = TurnContext {
             cancel: &cancel,
             report: &mut report,
             on_event: &mut on_event,
+            audio: audio.filter(|_| self.base.accepts_audio()).map(Arc::new),
         };
         let mut user_entry = format!(
             "{}{user_text}",
@@ -174,7 +199,20 @@ impl Agent {
                 "\n[The user said yes, so `{}` already ran. Do not call it again. Its result: {}]",
                 call.name, outcome.detail_for_model
             );
-            context.report.tool_calls.push(call);
+            context.report.tool_calls.push(call.clone());
+            if outcome.needs_confirmation {
+                conversation.transcript.push(Entry::User(user_entry));
+                conversation.pending_confirmation = Some(call.clone());
+                (context.on_event)(TurnEvent::NeedsConfirmation(call));
+                say(
+                    &outcome.spoken_summary,
+                    &mut conversation.transcript,
+                    &mut context,
+                );
+                report.finish = Some(FinishReason::EndOfTurn);
+                on_event(TurnEvent::Finished(FinishReason::EndOfTurn));
+                return Ok(report);
+            }
         }
         conversation.transcript.push(Entry::User(user_entry));
 
@@ -298,7 +336,7 @@ impl Agent {
                 .into_iter()
                 .filter(|call| Some(&call.id) != handoff.as_ref().map(|handoff| &handoff.id))
                 .collect();
-            let results = self.run_calls(&others, pending_confirmation, context).await;
+            let (results, question) = self.run_calls(&others, pending_confirmation, context).await;
             if let Some(call) = handoff {
                 return Ok(LoopEnd::Handoff {
                     call,
@@ -306,6 +344,10 @@ impl Agent {
                 });
             }
             transcript.push(Entry::ToolResults(results));
+            if let Some(question) = question {
+                say(&question, transcript, context);
+                return Ok(LoopEnd::Finished(FinishReason::EndOfTurn));
+            }
         }
         Ok(LoopEnd::Finished(FinishReason::LengthLimit))
     }
@@ -337,15 +379,19 @@ impl Agent {
                 EXPERT_REPLY_TOKENS,
             ),
         };
-        let mut stream = model.stream(
-            TurnRequest {
-                system: prompt.system.clone(),
-                tools: prompt.tools.clone(),
-                transcript: transcript.to_vec(),
-                max_reply_tokens,
-            },
-            context.cancel.clone(),
-        );
+        let request = TurnRequest {
+            system: prompt.system.clone(),
+            tools: prompt.tools.clone(),
+            transcript: transcript.to_vec(),
+            max_reply_tokens,
+        };
+        let cancel = context.cancel.clone();
+        let mut stream = match &context.audio {
+            Some(audio) if role == Role::Base => {
+                model.stream_with_audio(request, audio.clone(), cancel)
+            }
+            _ => model.stream(request, cancel),
+        };
         let mut reply = AssistantReply::default();
         while let Some(event) = stream.recv().await {
             match event? {
@@ -372,20 +418,28 @@ impl Agent {
         Err(AgentError::StreamEnded)
     }
 
+    /// Runs the calls. A call that waits for the user's yes gives its question, which the turn
+    /// speaks as it is: the model writes no reply that could say the action ran.
     async fn run_calls(
         &self,
         calls: &[ToolCall],
         pending_confirmation: &mut Option<ToolCall>,
         context: &mut TurnContext<'_, impl FnMut(TurnEvent)>,
-    ) -> Vec<ToolResult> {
+    ) -> (Vec<ToolResult>, Option<String>) {
         let mut results = Vec::with_capacity(calls.len());
+        let mut question = None;
         for call in calls {
-            let outcome = match self.registry.call(&call.name, call.arguments.clone()).await {
+            let outcome = match self
+                .registry
+                .call(&call.name, call.arguments.clone(), context.cancel.clone())
+                .await
+            {
                 Ok(outcome) => outcome,
                 Err(error) => ToolOutcome::failure(error.to_string()),
             };
             if outcome.needs_confirmation {
                 *pending_confirmation = Some(call.clone());
+                question = Some(outcome.spoken_summary.clone());
                 (context.on_event)(TurnEvent::NeedsConfirmation(call.clone()));
             }
             results.push(ToolResult {
@@ -399,7 +453,7 @@ impl Agent {
                 outcome,
             });
         }
-        results
+        (results, question)
     }
 
     async fn run_confirmed(
@@ -410,7 +464,7 @@ impl Agent {
         (context.on_event)(TurnEvent::ToolCall(call.clone()));
         let outcome = match self
             .registry
-            .call_confirmed(&call.name, call.arguments.clone())
+            .call_confirmed(&call.name, call.arguments.clone(), context.cancel.clone())
             .await
         {
             Ok(outcome) => outcome,
@@ -422,6 +476,20 @@ impl Agent {
         });
         outcome
     }
+}
+
+/// Speaks `text` as the assistant's own words, without the model.
+fn say(
+    text: &str,
+    transcript: &mut Vec<Entry>,
+    context: &mut TurnContext<'_, impl FnMut(TurnEvent)>,
+) {
+    context.report.spoken.push_str(text);
+    (context.on_event)(TurnEvent::Text(text.to_owned()));
+    transcript.push(Entry::Assistant(AssistantReply {
+        text: text.to_owned(),
+        ..AssistantReply::default()
+    }));
 }
 
 fn kept_answer(answer: &str) -> String {

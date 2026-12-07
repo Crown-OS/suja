@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use suja_agent::{Agent, TurnEvent};
+use suja_desktop::Progress;
+use suja_model::AudioInput;
 use suja_proto::AssistantState;
 use suja_proto::protocol::{self, Event};
 use suja_speech::SentenceChunker;
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::audio::capture::{ListenHandle, SpeechEvent};
+use crate::audio::capture::{CaptureEvent, ListenHandle, SpeechEvent};
 use crate::hold::{HoldAction, HoldTracker, PressId};
 use crate::hotkey::HotkeyEvent;
 use crate::ipc::Request;
@@ -22,8 +24,9 @@ use crate::turn::TurnClock;
 pub struct Inputs {
     pub requests: mpsc::UnboundedReceiver<Request>,
     pub hotkeys: mpsc::UnboundedReceiver<HotkeyEvent>,
-    pub speech: mpsc::UnboundedReceiver<SpeechEvent>,
+    pub speech: mpsc::UnboundedReceiver<CaptureEvent>,
     pub tts: mpsc::UnboundedReceiver<TtsEvent>,
+    pub desktop: mpsc::UnboundedReceiver<Progress>,
 }
 
 pub struct Outputs {
@@ -58,6 +61,8 @@ pub struct Orchestrator {
     services: Services,
     state: AssistantState,
     next_turn: u64,
+    next_recording: u64,
+    recording: Option<u64>,
     turn: Option<ActiveTurn>,
     turn_events: mpsc::UnboundedSender<(u64, TurnEvent)>,
     turn_inbox: mpsc::UnboundedReceiver<(u64, TurnEvent)>,
@@ -85,6 +90,8 @@ impl Orchestrator {
             services,
             state: AssistantState::Idle,
             next_turn: 1,
+            next_recording: 1,
+            recording: None,
             turn: None,
             turn_events,
             turn_inbox,
@@ -116,8 +123,9 @@ impl Orchestrator {
                         self.emit_overlay(output);
                     }
                 }
-                Some(event) = self.inputs.speech.recv() => self.on_speech(event).await,
+                Some(event) = self.inputs.speech.recv() => self.on_speech(event),
                 Some(event) = self.inputs.tts.recv() => self.on_tts(event),
+                Some(progress) = self.inputs.desktop.recv() => self.on_desktop_progress(progress),
                 Some((turn_id, event)) = self.turn_inbox.recv() => self.on_turn_event(turn_id, event),
                 _ = idle_tick.tick() => self.on_idle_tick().await,
                 _ = tokio::signal::ctrl_c() => return Ok(()),
@@ -157,7 +165,7 @@ impl Orchestrator {
                 self.emit(Event::FinalTranscript(protocol::FinalTranscript {
                     text: text.clone(),
                 }));
-                self.run_turn(text);
+                self.run_turn(text, None);
             }
             Request::Suggest => self.start_suggestions(true),
             Request::Tap => {
@@ -316,8 +324,7 @@ impl Orchestrator {
             }
             HoldAction::DropRecording => {
                 if self.take_hold_listening() {
-                    self.services.listen.discard();
-                    self.set_state(AssistantState::Idle);
+                    self.cancel_turn();
                 }
             }
         }
@@ -333,7 +340,10 @@ impl Orchestrator {
         self.hold_listening = false;
         self.cancel_turn();
         self.last_activity = tokio::time::Instant::now();
-        self.services.listen.start();
+        let recording = self.next_recording;
+        self.next_recording += 1;
+        self.recording = Some(recording);
+        self.services.listen.start(recording);
         self.set_state(AssistantState::Listening);
     }
 
@@ -346,6 +356,10 @@ impl Orchestrator {
     }
 
     fn cancel_turn(&mut self) {
+        if self.recording.take().is_some() {
+            self.services.listen.discard();
+        }
+        self.release_at = None;
         if let Some(turn) = self.turn.take() {
             turn.cancel.cancel();
             self.services.tts.set_current_turn(0);
@@ -391,17 +405,19 @@ impl Orchestrator {
         id
     }
 
-    async fn on_speech(&mut self, event: SpeechEvent) {
+    fn on_speech(&mut self, CaptureEvent { recording, event }: CaptureEvent) {
+        if self.recording != Some(recording) {
+            return;
+        }
         match event {
-            SpeechEvent::Level(_) | SpeechEvent::Partial(_)
-                if self.state == AssistantState::Idle => {}
             SpeechEvent::Level(level) => self.emit(Event::MicLevel(protocol::MicLevel { level })),
             SpeechEvent::Partial(text) => {
                 self.emit(Event::PartialTranscript(protocol::PartialTranscript {
                     text,
                 }))
             }
-            SpeechEvent::Final(text) => {
+            SpeechEvent::Final { text, audio } => {
+                self.recording = None;
                 let text = text.trim().to_lowercase();
                 self.emit(Event::FinalTranscript(protocol::FinalTranscript {
                     text: text.clone(),
@@ -410,17 +426,17 @@ impl Orchestrator {
                     self.release_at = None;
                     self.set_state(AssistantState::Idle);
                 } else {
-                    self.run_turn(text);
+                    self.run_turn(text, audio);
                 }
             }
             SpeechEvent::Failed(message) => {
                 self.emit(Event::Failure(protocol::Failure { message }));
-                self.set_state(AssistantState::Idle);
+                self.cancel_turn();
             }
         }
     }
 
-    fn run_turn(&mut self, text: String) {
+    fn run_turn(&mut self, text: String, audio: Option<AudioInput>) {
         let turn_id = self.begin_turn();
         let Some(turn) = self.turn.as_mut() else {
             return;
@@ -434,7 +450,7 @@ impl Orchestrator {
         tokio::spawn(async move {
             let screen = context.snapshot().await.render();
             let result = agent
-                .turn(&text, screen.as_deref(), cancel, |event| {
+                .turn_with_audio(&text, screen.as_deref(), audio, cancel, |event| {
                     let _ = events.send((turn_id, event));
                 })
                 .await;
@@ -450,6 +466,44 @@ impl Orchestrator {
                 ));
             }
         });
+    }
+
+    /// Shows each step of a desktop task while the turn waits for it.
+    fn on_desktop_progress(&mut self, progress: Progress) {
+        match progress {
+            Progress::Started { tool, arguments } => {
+                if self.turn.is_some() {
+                    self.set_state(AssistantState::Tool {
+                        name: format!("desktop: {tool}"),
+                    });
+                }
+                self.emit(Event::ToolCall(protocol::ToolCall {
+                    name: format!("desktop.{tool}"),
+                    arguments,
+                }));
+            }
+            Progress::Finished { tool, ok, summary } => {
+                self.emit(Event::ToolResult(protocol::ToolResult {
+                    name: format!("desktop.{tool}"),
+                    ok,
+                    summary,
+                }));
+            }
+            Progress::Plan { steps } => {
+                self.emit(Event::ToolResult(protocol::ToolResult {
+                    name: "desktop.plan".to_owned(),
+                    ok: true,
+                    summary: steps.join("; "),
+                }));
+            }
+            Progress::Checked { complete, detail } => {
+                self.emit(Event::ToolResult(protocol::ToolResult {
+                    name: "desktop.check".to_owned(),
+                    ok: complete,
+                    summary: detail,
+                }));
+            }
+        }
     }
 
     fn with_turn<R>(

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::ToolError;
 use crate::outcome::ToolOutcome;
@@ -98,16 +99,22 @@ impl Registry {
         self.tools.keys().copied()
     }
 
-    pub async fn call(&self, name: &str, arguments: Value) -> Result<ToolOutcome, ToolError> {
-        self.tool(name)?.call(arguments).await
+    pub async fn call(
+        &self,
+        name: &str,
+        arguments: Value,
+        cancel: CancellationToken,
+    ) -> Result<ToolOutcome, ToolError> {
+        self.tool(name)?.run(arguments, false, cancel).await
     }
 
     pub async fn call_confirmed(
         &self,
         name: &str,
         arguments: Value,
+        cancel: CancellationToken,
     ) -> Result<ToolOutcome, ToolError> {
-        self.tool(name)?.call_confirmed(arguments).await
+        self.tool(name)?.run(arguments, true, cancel).await
     }
 
     fn tool(&self, name: &str) -> Result<Arc<dyn Tool>, ToolError> {

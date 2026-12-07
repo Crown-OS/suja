@@ -25,6 +25,39 @@ pub struct Config {
     pub idle_reset_seconds: u64,
     pub min_free_vram_mib: u64,
     pub suggestions: SuggestionsConfig,
+    pub desktop: DesktopConfig,
+}
+
+/// Desktop tasks through crownos-computer-use.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig {
+    pub enabled: bool,
+    /// The expert that drives a task. Without one, the base model drives it.
+    pub executor: Option<String>,
+    /// The local model that reads screenshots. Without one, a loopback OpenAI-compatible base
+    /// model reads them.
+    pub vision: Option<VisionConfig>,
+    pub max_steps: usize,
+    pub time_limit_seconds: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct VisionConfig {
+    pub base_url: String,
+    pub model: String,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            executor: None,
+            vision: None,
+            max_steps: 30,
+            time_limit_seconds: 300,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -60,6 +93,7 @@ impl Default for Config {
             idle_reset_seconds: 180,
             min_free_vram_mib: 4500,
             suggestions: SuggestionsConfig::default(),
+            desktop: DesktopConfig::default(),
         }
     }
 }
@@ -106,6 +140,20 @@ impl Config {
         })
     }
 
+    /// The vision model of desktop tasks: the configured one, else an OpenAI-compatible base.
+    pub fn vision(&self) -> Option<VisionConfig> {
+        self.desktop
+            .vision
+            .clone()
+            .or_else(|| match self.model_config().base {
+                BackendConfig::OpenAiCompatible(options) => Some(VisionConfig {
+                    base_url: options.base_url,
+                    model: options.model,
+                }),
+                _ => None,
+            })
+    }
+
     pub fn tool_settings(&self) -> ToolSettings {
         let mut settings = ToolSettings {
             searxng_url: self.searxng_url.clone(),
@@ -131,6 +179,8 @@ mod tests {
         assert!(matches!(models.base, BackendConfig::Llama(_)));
         assert!(models.base_fallback.is_some());
         assert_eq!(models.experts[0].name, "claude");
+        assert!(config.desktop.enabled);
+        assert_eq!(config.desktop.max_steps, 30);
         Ok(())
     }
 

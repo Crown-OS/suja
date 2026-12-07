@@ -1,13 +1,14 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use suja_agent::{Agent, HANDOFF_TOOL, TurnEvent};
 use suja_model::{
-    CancellationToken, ChatModel, Entry, Expert, Finish, FinishReason, ModelCapabilities,
-    ModelError, ModelEvent, ModelStream, ToolCall, TurnRequest, Usage,
+    AudioInput, CancellationToken, ChatModel, Entry, Expert, Finish, FinishReason,
+    ModelCapabilities, ModelError, ModelEvent, ModelStream, ToolCall, TurnRequest, Usage,
 };
-use suja_tools::Registry;
+use suja_tools::{Registry, Tool, ToolError, ToolOutcome, ToolSpec};
 use tokio::sync::mpsc;
 
 /// Answers each request with the next scripted reply and keeps the requests.
@@ -15,6 +16,7 @@ use tokio::sync::mpsc;
 struct ScriptedModel {
     replies: Mutex<VecDeque<Vec<Result<ModelEvent, ModelError>>>>,
     requests: Mutex<Vec<TurnRequest>>,
+    audio_requests: AtomicUsize,
 }
 
 impl ScriptedModel {
@@ -31,6 +33,7 @@ impl ScriptedModel {
         Arc::new(Self {
             replies: Mutex::new(replies.into()),
             requests: Mutex::default(),
+            audio_requests: AtomicUsize::new(0),
         })
     }
 
@@ -63,6 +66,20 @@ impl ChatModel for ScriptedModel {
             let _ = events.send(event);
         }
         stream
+    }
+
+    fn accepts_audio(&self) -> bool {
+        true
+    }
+
+    fn stream_with_audio(
+        &self,
+        request: TurnRequest,
+        _audio: Arc<AudioInput>,
+        cancel: CancellationToken,
+    ) -> ModelStream {
+        self.audio_requests.fetch_add(1, Ordering::Relaxed);
+        self.stream(request, cancel)
     }
 }
 
@@ -99,7 +116,8 @@ fn has_handoff_tool(request: &TurnRequest) -> bool {
 }
 
 #[tokio::test]
-async fn the_base_hands_off_and_the_expert_answer_stays_in_the_conversation() {
+async fn the_base_hands_off_without_audio_and_keeps_the_experts_answer()
+-> Result<(), suja_agent::AgentError> {
     let handoff = ToolCall {
         id: "call_1".into(),
         name: HANDOFF_TOOL.into(),
@@ -121,7 +139,25 @@ async fn the_base_hands_off_and_the_expert_answer_stays_in_the_conversation() {
     ]]);
     let agent = agent(&base, &expert);
 
-    let events = turn(&agent, "plan a trip to Kyoto").await;
+    let mut events = Vec::new();
+    agent
+        .turn_with_audio(
+            "plan a trip to Kyoto",
+            Some("Travel notes"),
+            Some(AudioInput {
+                samples: vec![0.5],
+                sample_rate: 16_000,
+            }),
+            CancellationToken::new(),
+            |event| events.push(event),
+        )
+        .await?;
+    assert_eq!(base.audio_requests.load(Ordering::Relaxed), 1);
+    assert_eq!(expert.audio_requests.load(Ordering::Relaxed), 0);
+    assert!(matches!(
+        base.requests()[0].transcript.last(),
+        Some(Entry::User(text)) if text.contains("[screen: Travel notes]") && text.ends_with("plan a trip to Kyoto")
+    ));
     assert!(events.contains(&TurnEvent::Handoff {
         expert: "claude".into(),
         task: "plan three days in Kyoto".into()
@@ -140,12 +176,14 @@ async fn the_base_hands_off_and_the_expert_answer_stays_in_the_conversation() {
     ));
 
     turn(&agent, "how long should I stay").await;
+    assert_eq!(base.audio_requests.load(Ordering::Relaxed), 1);
     let follow_up = &base.requests()[1];
     assert!(has_handoff_tool(follow_up));
     assert!(follow_up.transcript.iter().any(|entry| matches!(
         entry,
         Entry::ToolResults(results) if results[0].call_id == "call_1" && results[0].content == "Start at Fushimi Inari."
     )));
+    Ok(())
 }
 
 #[tokio::test]
@@ -186,4 +224,75 @@ async fn a_full_context_keeps_only_the_current_turn_and_tries_again() {
     let retry = &base.requests()[2];
     assert_eq!(retry.transcript.len(), 1);
     assert!(matches!(&retry.transcript[0], Entry::User(text) if text.ends_with("what time is it")));
+}
+
+/// Asks before it runs, and after the first yes asks a second question.
+struct TwoQuestions {
+    yes_count: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl Tool for TwoQuestions {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "send",
+            description: "Sends the message.",
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    async fn call(&self, _arguments: serde_json::Value) -> Result<ToolOutcome, ToolError> {
+        Ok(ToolOutcome::needs_confirmation(
+            "Should I type the message?",
+        ))
+    }
+
+    async fn call_confirmed(
+        &self,
+        _arguments: serde_json::Value,
+    ) -> Result<ToolOutcome, ToolError> {
+        Ok(match self.yes_count.fetch_add(1, Ordering::SeqCst) {
+            0 => ToolOutcome::needs_confirmation("Should I click Send?"),
+            _ => ToolOutcome::success("Sent", "The message was sent."),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_question_from_a_tool_is_spoken_as_it_is() {
+    let base = ScriptedModel::with_replies(vec![
+        vec![
+            ModelEvent::ToolCall(ToolCall {
+                id: "1".into(),
+                name: "send".into(),
+                arguments: json!({}),
+            }),
+            finished(FinishReason::ToolCall),
+        ],
+        vec![
+            ModelEvent::Text("Sent it.".into()),
+            finished(FinishReason::EndOfTurn),
+        ],
+    ]);
+    let mut registry = Registry::default();
+    registry.register(TwoQuestions {
+        yes_count: AtomicUsize::new(0),
+    });
+    let agent = Agent::new(base.clone(), Vec::new(), Arc::new(registry));
+
+    let first = turn(&agent, "send hello").await;
+    assert!(first.contains(&TurnEvent::Text("Should I type the message?".into())));
+    assert_eq!(
+        base.requests().len(),
+        1,
+        "the model writes no reply to a question"
+    );
+
+    let second = turn(&agent, "yes").await;
+    assert!(second.contains(&TurnEvent::Text("Should I click Send?".into())));
+    assert_eq!(base.requests().len(), 1);
+
+    let third = turn(&agent, "yes").await;
+    assert!(third.contains(&TurnEvent::Text("Sent it.".into())));
+    assert_eq!(base.requests().len(), 2);
 }

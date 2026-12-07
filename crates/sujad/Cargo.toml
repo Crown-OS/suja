@@ -11,6 +11,7 @@ suja-agent = { workspace = true }
 suja-model = { workspace = true }
 suja-router = { workspace = true }
 suja-tools = { workspace = true }
+suja-desktop = { workspace = true }
 suja-speech = { workspace = true }
 suja-context = { workspace = true }
 suja-suggest = { workspace = true }

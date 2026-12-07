@@ -521,6 +521,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crownos-computer-use-protocol"
+version = "0.1.0"
+dependencies = [
+ "crownos-ipc",
+ "crownos-ui-elements",
+ "serde",
+]
+
+[[package]]
 name = "crownos-config"
 version = "0.2.0"
 dependencies = [
@@ -553,6 +562,14 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+]
+
+[[package]]
+name = "crownos-ui-elements"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
 ]
 
 [[package]]
@@ -2855,6 +2872,7 @@ dependencies = [
  "ron 0.10.1",
  "serde",
  "suja-agent",
+ "suja-desktop",
  "suja-proto",
  "suja-router",
  "suja-suggest",
@@ -2868,6 +2886,7 @@ dependencies = [
 name = "suja-agent"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "serde_json",
  "suja-model",
@@ -2888,6 +2907,29 @@ dependencies = [
  "tokio",
  "tracing",
  "wayland-client",
+]
+
+[[package]]
+name = "suja-desktop"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "crownos-computer-use-protocol",
+ "crownos-ipc",
+ "crownos-ui-elements",
+ "dirs",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "suja-model",
+ "suja-model-openai",
+ "suja-tools",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -2959,12 +3001,15 @@ dependencies = [
 name = "suja-model-openai"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "hound",
  "reqwest",
  "serde",
  "serde_json",
  "suja-model",
  "suja-model-http",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -3044,6 +3089,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -3066,6 +3112,7 @@ dependencies = [
  "serde_json",
  "suja-agent",
  "suja-context",
+ "suja-desktop",
  "suja-model",
  "suja-proto",
  "suja-router",

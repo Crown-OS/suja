@@ -1,5 +1,6 @@
 mod audio;
 mod config;
+mod desktop;
 mod hold;
 mod hotkey;
 mod ipc;
@@ -38,13 +39,21 @@ async fn main() -> Result<()> {
         .init();
     let config = Config::load()?;
 
-    let registry = Arc::new(Registry::with_defaults(&config.tool_settings()));
     let models = load_models(&config.model_config())
         .await
         .context("load the language models")?;
     tracing::info!(models = %models.description, "language models ready");
     let base_model = models.base.clone();
-    let agent = Arc::new(Agent::new(models.base, models.experts, registry));
+    let mut registry = Registry::with_defaults(&config.tool_settings());
+    let (desktop_tx, desktop) = mpsc::unbounded_channel();
+    desktop::register(
+        &mut registry,
+        &config,
+        &models.base,
+        &models.experts,
+        desktop_tx,
+    );
+    let agent = Arc::new(Agent::new(models.base, models.experts, Arc::new(registry)));
 
     let paths = ModelPaths::discover(&config.tts.model_dir).context("speech models")?;
     tracing::info!(?paths, "loading text to speech");
@@ -61,7 +70,8 @@ async fn main() -> Result<()> {
     let recognizer = RecognizerOptions {
         prefer_gpu: config.stt_gpu,
     };
-    let listen = audio::capture::spawn(&recognizer, speech_tx).context("speech recognizer")?;
+    let listen = audio::capture::spawn(&recognizer, speech_tx, base_model.accepts_audio())
+        .context("speech recognizer")?;
     tracing::info!("registering the hotkey");
     let (hotkey_tx, hotkeys) = mpsc::unbounded_channel();
     hotkey::spawn(config.hotkey, hotkey_tx).context("register the hotkey")?;
@@ -91,6 +101,7 @@ async fn main() -> Result<()> {
             hotkeys,
             speech,
             tts: tts_events,
+            desktop,
         },
         Outputs {
             events: events_tx,

@@ -1,0 +1,32 @@
+[package]
+name = "suja-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop tasks for suja: a task agent that opens, reads and operates windows through crownos-computer-use"
+
+[dependencies]
+suja-model = { workspace = true }
+suja-tools = { workspace = true }
+crownos-computer-use-protocol = { workspace = true }
+crownos-ui-elements = { workspace = true }
+crownos-ipc = { workspace = true, features = ["tokio"] }
+async-trait = "0.1"
+base64 = "0.22"
+dirs = { workspace = true }
+reqwest = { workspace = true }
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+crownos-ipc = { workspace = true, features = ["tokio"] }
+suja-model-openai = { workspace = true }
+
+[lints]
+workspace = true

@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use suja_agent::Agent;
+use suja_desktop::{ComputerUse, DesktopAgent, DesktopLimits, DesktopTaskTool};
 use suja_router::{
     BackendConfig, LlamaConfig, LoadedModels, ModelConfig, load_models, ron_options,
 };
@@ -40,6 +41,14 @@ pub async fn load(model: Option<&Path>, models: Option<&Path>) -> Result<LoadedM
 
 pub async fn load_agent(model: Option<&Path>, models: Option<&Path>) -> Result<Agent> {
     let loaded = load(model, models).await?;
-    let registry = Arc::new(Registry::with_defaults(&ToolSettings::default()));
-    Ok(Agent::new(loaded.base, loaded.experts, registry))
+    let mut registry = Registry::with_defaults(&ToolSettings::default());
+    let desktop = DesktopAgent::new(
+        loaded.base.clone(),
+        Arc::new(ComputerUse::new("Suja")),
+        None,
+        DesktopLimits::default(),
+        None,
+    );
+    registry.register(DesktopTaskTool::new(Arc::new(desktop)));
+    Ok(Agent::new(loaded.base, loaded.experts, Arc::new(registry)))
 }
