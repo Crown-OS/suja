@@ -16,24 +16,34 @@ pub async fn serve_once(
     status: &'static str,
     body: String,
 ) -> std::io::Result<(String, oneshot::Receiver<ReceivedRequest>)> {
+    let (seen, request) = oneshot::channel();
+    let address = serve_responses([(status, body, seen)]).await?;
+    Ok((address, request))
+}
+
+pub async fn serve_responses(
+    replies: impl IntoIterator<Item = (&'static str, String, oneshot::Sender<ReceivedRequest>)>,
+) -> std::io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
-    let (seen, request) = oneshot::channel();
+    let replies: Vec<_> = replies.into_iter().collect();
     tokio::spawn(async move {
-        let Ok((mut socket, _)) = listener.accept().await else {
-            return;
-        };
-        let Some(received) = read_request(&mut socket).await else {
-            return;
-        };
-        let _ = seen.send(received);
-        let response = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = socket.write_all(response.as_bytes()).await;
+        for (status, body, seen) in replies {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let Some(received) = read_request(&mut socket).await else {
+                return;
+            };
+            let _ = seen.send(received);
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
     });
-    Ok((format!("http://{address}"), request))
+    Ok(format!("http://{address}"))
 }
 
 async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<ReceivedRequest> {

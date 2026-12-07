@@ -55,6 +55,7 @@ impl LlamaBackend {
                 credential: Credential::None,
                 context_tokens: options.context_tokens,
                 token_limit: TokenLimitField::MaxTokens,
+                audio_input: false,
             },
             server.socket(),
         )

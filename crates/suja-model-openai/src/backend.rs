@@ -1,14 +1,18 @@
+use std::net::IpAddr;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
+use reqwest::{Client, Response, Url};
 use suja_model::{
-    CancellationToken, ChatModel, Finish, FinishReason, ModelCapabilities, ModelError, ModelEvent,
-    ModelStream, TurnRequest, Usage,
+    AudioInput, CancellationToken, ChatModel, Finish, FinishReason, ModelCapabilities, ModelError,
+    ModelEvent, ModelStream, TurnRequest, Usage,
 };
-use suja_model_http::{CredentialError, HttpCredentials, for_each_event, send_request};
+use suja_model_http::{Credential, CredentialError, HttpCredentials, for_each_event, send_request};
 use tokio::sync::mpsc;
 
+use crate::audio::encode_wav;
 use crate::options::OpenAiOptions;
 use crate::reply::ReplyDecoder;
 use crate::request::request_body;
@@ -19,34 +23,53 @@ type EventSender = mpsc::UnboundedSender<Result<ModelEvent, ModelError>>;
 pub struct OpenAiBackend {
     shared: Arc<Shared>,
     capabilities: ModelCapabilities,
+    accepts_audio: bool,
 }
 
 struct Shared {
     options: OpenAiOptions,
     endpoint: String,
     credentials: HttpCredentials,
+    local_client: Option<Client>,
 }
 
 impl OpenAiBackend {
     pub fn new(options: OpenAiOptions) -> Result<Self, CredentialError> {
+        let local_client = options
+            .audio_input
+            .then(|| audio_client(&options))
+            .transpose()?;
         let credentials = HttpCredentials::new(options.credential.clone())?;
-        Ok(Self::with_credentials(options, credentials))
+        let accepts_audio = local_client.is_some();
+        Ok(Self::with_credentials(
+            options,
+            credentials,
+            local_client,
+            accepts_audio,
+        ))
     }
 
     /// A local server on the UNIX socket `socket`, such as llama-server started with
-    /// `--host <path>.sock`. The host of `options.base_url` is not used.
+    /// `--host <path>.sock`. The host of `options.base_url` is not used. Audio input needs no
+    /// loopback address here, because the socket does not leave the machine.
     pub fn on_unix_socket(options: OpenAiOptions, socket: &Path) -> Result<Self, CredentialError> {
         let credentials = HttpCredentials::on_unix_socket(socket)?;
-        let mut backend = Self::with_credentials(options, credentials);
+        let accepts_audio = options.audio_input;
+        let mut backend = Self::with_credentials(options, credentials, None, accepts_audio);
         backend.capabilities.runs_locally = true;
         Ok(backend)
     }
 
-    fn with_credentials(options: OpenAiOptions, credentials: HttpCredentials) -> Self {
+    fn with_credentials(
+        options: OpenAiOptions,
+        credentials: HttpCredentials,
+        local_client: Option<Client>,
+        accepts_audio: bool,
+    ) -> Self {
         let capabilities = ModelCapabilities {
             context_tokens: options.context_tokens,
             parallel_tool_calls: true,
-            runs_locally: is_loopback(&options.base_url),
+            runs_locally: local_client.is_some() || is_loopback(&options.base_url),
         };
         let endpoint = format!(
             "{}/chat/completions",
@@ -57,8 +80,10 @@ impl OpenAiBackend {
                 options,
                 endpoint,
                 credentials,
+                local_client,
             }),
             capabilities,
+            accepts_audio,
         }
     }
 }
@@ -69,11 +94,35 @@ impl ChatModel for OpenAiBackend {
     }
 
     fn stream(&self, request: TurnRequest, cancel: CancellationToken) -> ModelStream {
+        self.start_stream(request, None, cancel)
+    }
+
+    fn accepts_audio(&self) -> bool {
+        self.accepts_audio
+    }
+
+    fn stream_with_audio(
+        &self,
+        request: TurnRequest,
+        audio: Arc<AudioInput>,
+        cancel: CancellationToken,
+    ) -> ModelStream {
+        self.start_stream(request, self.accepts_audio().then_some(audio), cancel)
+    }
+}
+
+impl OpenAiBackend {
+    fn start_stream(
+        &self,
+        request: TurnRequest,
+        audio: Option<Arc<AudioInput>>,
+        cancel: CancellationToken,
+    ) -> ModelStream {
         let (events, stream) = mpsc::unbounded_channel();
         let shared = self.shared.clone();
         tokio::spawn(async move {
             let event = shared
-                .reply(&request, &cancel, &events)
+                .reply(&request, audio.as_deref(), &cancel, &events)
                 .await
                 .map(ModelEvent::Finished);
             let _ = events.send(event);
@@ -83,24 +132,45 @@ impl ChatModel for OpenAiBackend {
 }
 
 impl Shared {
-    async fn reply(
+    async fn request(
         &self,
         request: &TurnRequest,
+        audio: Option<&AudioInput>,
         cancel: &CancellationToken,
-        events: &EventSender,
-    ) -> Result<Finish, ModelError> {
+    ) -> Result<Option<Response>, ModelError> {
         let authorized = self.credentials.authorized().await?;
-        let mut builder = authorized
-            .client
-            .post(&self.endpoint)
-            .json(&request_body(&self.options, request));
+        let client = self.local_client.as_ref().unwrap_or(&authorized.client);
+        let mut builder = client.post(&self.endpoint).json(&request_body(
+            &self.options,
+            request,
+            audio.map(encode_wav).transpose()?,
+        ));
         if let Some(key) = &authorized.api_key {
             builder = builder.bearer_auth(key);
         }
-        let Some(response) = send_request(builder, cancel)
+        send_request(builder, cancel)
             .await
-            .map_err(context_full_as_such)?
-        else {
+            .map_err(context_full_as_such)
+    }
+
+    async fn reply(
+        &self,
+        request: &TurnRequest,
+        audio: Option<&AudioInput>,
+        cancel: &CancellationToken,
+        events: &EventSender,
+    ) -> Result<Finish, ModelError> {
+        if cancel.is_cancelled() {
+            return Ok(cancelled());
+        }
+        let response = match self.request(request, audio, cancel).await {
+            Err(_) if audio.is_some() && !cancel.is_cancelled() => {
+                tracing::warn!("audio request failed, retrying with the transcript");
+                self.request(request, None, cancel).await?
+            }
+            result => result?,
+        };
+        let Some(response) = response else {
             return Ok(cancelled());
         };
         let mut decoder = ReplyDecoder::default();
@@ -143,6 +213,31 @@ fn context_full_as_such(error: ModelError) -> ModelError {
         }
         other => other,
     }
+}
+
+fn audio_client(options: &OpenAiOptions) -> Result<Client, CredentialError> {
+    let local = Url::parse(&options.base_url).ok().is_some_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.host_str().is_some_and(|host| {
+                host.trim_matches(['[', ']'])
+                    .parse::<IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+            })
+    });
+    if !local || matches!(options.credential, Credential::Secret { .. }) {
+        return Err(CredentialError::Client(
+            "audio input requires a loopback address and a direct connection".into(),
+        ));
+    }
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|error| CredentialError::Client(error.to_string()))
 }
 
 fn cancelled() -> Finish {

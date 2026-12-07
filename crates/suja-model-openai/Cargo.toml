@@ -9,9 +9,12 @@ description = "OpenAI-compatible backend of suja: Chat Completions with streamed
 suja-model = { workspace = true }
 suja-model-http = { workspace = true }
 reqwest = { workspace = true }
+base64 = "0.22"
+hound = "3.5"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 suja-model-http = { workspace = true, features = ["fake-server"] }

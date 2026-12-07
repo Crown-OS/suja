@@ -35,11 +35,30 @@ pub struct Expert {
 /// Ends after one [`ModelEvent::Finished`] or one error.
 pub type ModelStream = mpsc::UnboundedReceiver<Result<ModelEvent, ModelError>>;
 
+pub struct AudioInput {
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+}
+
 pub trait ChatModel: Send + Sync {
     fn capabilities(&self) -> ModelCapabilities;
 
     /// Starts one assistant reply to the end of `request.transcript`.
     fn stream(&self, request: TurnRequest, cancel: CancellationToken) -> ModelStream;
+
+    fn accepts_audio(&self) -> bool {
+        false
+    }
+
+    /// Attaches audio to the last user message of this request.
+    fn stream_with_audio(
+        &self,
+        request: TurnRequest,
+        _audio: Arc<AudioInput>,
+        cancel: CancellationToken,
+    ) -> ModelStream {
+        self.stream(request, cancel)
+    }
 
     /// Prepares the fixed part of later requests, for example a prompt cache. Does not wait.
     fn warm_up(&self, _system: &Arc<str>, _tools: &Arc<[ToolSpec]>) {}

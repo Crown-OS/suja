@@ -14,6 +14,8 @@ pub struct OpenAiOptions {
     pub context_tokens: u32,
     #[serde(default)]
     pub token_limit: TokenLimitField,
+    #[serde(default)]
+    pub audio_input: bool,
 }
 
 /// The request field for the reply length. Newer OpenAI models accept only `max_completion_tokens`.

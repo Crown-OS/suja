@@ -109,6 +109,7 @@ mod tests {
                 credential: Credential::None,
                 context_tokens: 32_768,
                 token_limit: TokenLimitField::MaxTokens,
+                audio_input: false,
             })),
             experts: vec![ExpertConfig {
                 name: "claude".into(),

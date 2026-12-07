@@ -3,7 +3,11 @@ use suja_model::{AssistantReply, Entry, ToolResult, TurnRequest};
 
 use crate::options::OpenAiOptions;
 
-pub fn request_body(options: &OpenAiOptions, request: &TurnRequest) -> Value {
+pub fn request_body(
+    options: &OpenAiOptions,
+    request: &TurnRequest,
+    audio: Option<String>,
+) -> Value {
     let mut messages = vec![json!({"role": "system", "content": &*request.system})];
     for entry in &request.transcript {
         match entry {
@@ -11,6 +15,20 @@ pub fn request_body(options: &OpenAiOptions, request: &TurnRequest) -> Value {
             Entry::Assistant(reply) => messages.push(assistant_message(reply)),
             Entry::ToolResults(results) => messages.extend(results.iter().map(tool_message)),
         }
+    }
+    if let Some(audio) = audio
+        && let Some(user) = messages
+            .iter_mut()
+            .rfind(|message| message["role"] == "user")
+    {
+        let text = user["content"].take();
+        user["content"] = json!([
+            {"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}},
+            {"type": "text", "text": format!(
+                "Answer the user's spoken request. Use the recording to resolve differences with the automatic transcript below. Use the desktop context when it helps.\n\n{}",
+                text.as_str().unwrap_or_default(),
+            )}
+        ]);
     }
     let mut body = json!({
         "model": options.model,
