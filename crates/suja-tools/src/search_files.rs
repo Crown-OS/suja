@@ -18,7 +18,7 @@ impl Tool for SearchFiles {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "search_files",
-            description: "Find files under the home directory whose name or contents match a query.",
+            description: "Find files under the home directory whose name or contents match a query. Use it when the user asks where a file is or where they saved something.",
             parameters: json!({
                 "type": "object",
                 "properties": {
