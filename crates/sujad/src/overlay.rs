@@ -24,6 +24,18 @@ pub enum Update {
     Refined(Vec<Suggestion>),
 }
 
+impl Update {
+    /// The labels of the pills, for the log. A fullscreen window has none.
+    pub fn pill_labels(&self) -> Option<Vec<&str>> {
+        match self {
+            Update::Fullscreen => None,
+            Update::Draft { pills, .. } | Update::Refined(pills) => {
+                Some(pills.iter().map(|pill| pill.label.as_str()).collect())
+            }
+        }
+    }
+}
+
 /// What the orchestrator must send.
 #[derive(Debug, PartialEq)]
 pub enum Output {

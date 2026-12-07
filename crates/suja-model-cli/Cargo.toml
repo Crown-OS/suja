@@ -6,6 +6,7 @@ license.workspace = true
 description = "Agent CLIs as suja experts: Claude Code (`claude -p`) and Codex (`codex exec`) with their own read-only tools"
 
 [dependencies]
+tracing = { workspace = true }
 suja-model = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

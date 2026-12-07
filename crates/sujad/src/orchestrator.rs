@@ -121,6 +121,7 @@ impl Orchestrator {
                     }
                 }
                 Some((job, update)) = self.suggestion_inbox.recv() => {
+                    tracing::debug!(job, pills = ?update.pill_labels(), "suggestions update");
                     if let Some(output) = self.overlay.update(job, update) {
                         self.emit_overlay(output);
                     }
@@ -139,6 +140,7 @@ impl Orchestrator {
         if self.state == state {
             return;
         }
+        tracing::debug!(from = ?self.state, to = ?state, "state");
         self.state = state.clone();
         let _ = self.outputs.state.send(state.clone());
         self.emit(Event::StateChanged(protocol::StateChanged { state }));
@@ -149,6 +151,7 @@ impl Orchestrator {
     }
 
     async fn on_request(&mut self, request: Request) {
+        tracing::debug!(?request, "request");
         match request {
             Request::TalkStart => self.start_listening(),
             Request::TalkStop => self.stop_listening(),
@@ -196,6 +199,7 @@ impl Orchestrator {
     /// when `announce` is set for the command line.
     fn start_suggestions(&mut self, announce: bool) {
         let (job, cancel) = self.overlay.begin(announce);
+        tracing::debug!(job, announce, "suggestions started");
         let suggester = self.services.suggester.clone();
         let updates = self.suggestion_sender.clone();
         tokio::spawn(async move {
@@ -228,6 +232,7 @@ impl Orchestrator {
     }
 
     fn emit_overlay(&self, output: Output) {
+        tracing::debug!(?output, "overlay");
         match output {
             Output::Show { items, loading } => {
                 self.emit(Event::OverlayShow(protocol::OverlayShow {}));
@@ -241,6 +246,7 @@ impl Orchestrator {
     }
 
     fn learn(&self, outcome: &Outcome) {
+        tracing::debug!(shown = outcome.shown.len(), chosen = ?outcome.chosen, "suggestion feedback");
         self.services
             .suggester
             .feedback(&outcome.pack, &outcome.shown, outcome.chosen);
@@ -251,6 +257,7 @@ impl Orchestrator {
     /// for a spoken yes.
     fn start_task(&mut self, pill: suja_suggest::Suggestion) {
         tracing::info!(label = %pill.label, kind = %pill.kind, secrets = ?pill.secrets, "task chosen");
+        tracing::debug!(task = ?pill.task, "task of the chosen pill");
         self.cancel_turn();
         self.release_at = Some(tokio::time::Instant::now());
         self.emit(Event::FinalTranscript(protocol::FinalTranscript {
@@ -268,6 +275,7 @@ impl Orchestrator {
     }
 
     fn on_hotkey(&mut self, event: HotkeyEvent) -> Result<()> {
+        tracing::debug!(?event, "hotkey");
         let now = std::time::Instant::now();
         let actions = match event {
             HotkeyEvent::Assigned(keys) => {
@@ -296,6 +304,7 @@ impl Orchestrator {
     }
 
     fn on_hold_action(&mut self, action: HoldAction) {
+        tracing::debug!(?action, "hold action");
         match action {
             HoldAction::ScheduleRecording { press, at } => {
                 let due = self.recording_due_sender.clone();
@@ -357,6 +366,7 @@ impl Orchestrator {
         let recording = self.next_recording;
         self.next_recording += 1;
         self.recording = Some(recording);
+        tracing::debug!(recording, "microphone opened");
         self.services.listen.start(recording);
         self.set_state(AssistantState::Listening);
     }
@@ -364,17 +374,20 @@ impl Orchestrator {
     fn stop_listening(&mut self) {
         if self.state == AssistantState::Listening {
             self.release_at = Some(tokio::time::Instant::now());
+            tracing::debug!(recording = ?self.recording, "microphone closed, waiting for the transcript");
             self.services.listen.stop();
             self.set_state(AssistantState::Thinking);
         }
     }
 
     fn cancel_turn(&mut self) {
-        if self.recording.take().is_some() {
+        if let Some(recording) = self.recording.take() {
+            tracing::debug!(recording, "recording dropped");
             self.services.listen.discard();
         }
         self.release_at = None;
         if let Some(turn) = self.turn.take() {
+            tracing::debug!(turn = turn.id, "turn cancelled");
             turn.cancel.cancel();
             self.services.tts.set_current_turn(0);
             self.services.tts.flush_playback();
@@ -421,11 +434,13 @@ impl Orchestrator {
 
     fn on_speech(&mut self, CaptureEvent { recording, event }: CaptureEvent) {
         if self.recording != Some(recording) {
+            tracing::debug!(recording, current = ?self.recording, "speech of an old recording ignored");
             return;
         }
         match event {
             SpeechEvent::Level(level) => self.emit(Event::MicLevel(protocol::MicLevel { level })),
             SpeechEvent::Partial(text) => {
+                tracing::debug!(recording, %text, "partial transcript");
                 self.emit(Event::PartialTranscript(protocol::PartialTranscript {
                     text,
                 }))
@@ -433,6 +448,14 @@ impl Orchestrator {
             SpeechEvent::Final { text, audio } => {
                 self.recording = None;
                 let text = text.trim().to_lowercase();
+                tracing::debug!(
+                    recording,
+                    %text,
+                    audio_seconds = audio
+                        .as_ref()
+                        .map(|audio| audio.samples.len() as f32 / audio.sample_rate.max(1) as f32),
+                    "final transcript"
+                );
                 self.emit(Event::FinalTranscript(protocol::FinalTranscript {
                     text: text.clone(),
                 }));
@@ -444,6 +467,7 @@ impl Orchestrator {
                 }
             }
             SpeechEvent::Failed(message) => {
+                tracing::debug!(recording, %message, "speech failed");
                 self.emit(Event::Failure(protocol::Failure { message }));
                 self.cancel_turn();
             }
@@ -452,8 +476,13 @@ impl Orchestrator {
 
     fn run_turn(&mut self, text: String, audio: Option<AudioInput>) {
         let context = self.services.context.clone();
+        tracing::debug!(%text, audio = audio.is_some(), "voice turn");
         self.spawn_turn(move |agent, cancel, on_event| async move {
             let screen = context.snapshot().await.render();
+            tracing::debug!(
+                screen_chars = screen.as_deref().map_or(0, |screen| screen.chars().count()),
+                "screen context"
+            );
             agent
                 .turn_with_audio(&text, screen.as_deref(), audio, cancel, on_event)
                 .await
@@ -470,6 +499,7 @@ impl Orchestrator {
         let Some(turn) = self.turn.as_mut() else {
             return;
         };
+        tracing::debug!(turn = turn_id, "turn started");
         turn.clock.mark_llm_start();
         let cancel = turn.cancel.clone();
         let agent = self.services.agent.clone();
@@ -496,6 +526,7 @@ impl Orchestrator {
 
     /// Shows each step of a desktop task while the turn waits for it.
     fn on_desktop_progress(&mut self, progress: Progress) {
+        tracing::debug!(?progress, "desktop progress");
         match progress {
             Progress::Started { tool, arguments } => {
                 if self.turn.is_some() {
@@ -542,7 +573,11 @@ impl Orchestrator {
 
     fn on_turn_event(&mut self, turn_id: u64, event: TurnEvent) {
         if self.turn.as_ref().is_none_or(|t| t.id != turn_id) {
+            tracing::debug!(turn = turn_id, "event of an old turn ignored");
             return;
+        }
+        if !matches!(event, TurnEvent::Text(_)) {
+            tracing::debug!(turn = turn_id, ?event, "turn event");
         }
         match event {
             TurnEvent::Text(delta) => {
@@ -612,11 +647,13 @@ impl Orchestrator {
             turn.tts_pending += chunks.len();
         });
         for chunk in chunks {
+            tracing::debug!(turn = turn_id, chunk = ?chunk, "speak");
             self.services.tts.speak(turn_id, chunk);
         }
     }
 
     fn on_tts(&mut self, event: TtsEvent) {
+        tracing::debug!(?event, "speech output");
         match event {
             TtsEvent::FirstAudio { turn_id } => {
                 let live = self
@@ -691,6 +728,7 @@ impl Orchestrator {
         if self.state == AssistantState::Idle
             && self.last_activity.elapsed() > self.services.idle_reset
         {
+            tracing::debug!(idle = ?self.services.idle_reset, "conversation reset after idle time");
             self.services.agent.reset_conversation().await;
             self.last_activity = tokio::time::Instant::now();
         }

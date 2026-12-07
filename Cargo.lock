@@ -2953,6 +2953,7 @@ dependencies = [
  "suja-model",
  "suja-model-http",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2964,6 +2965,7 @@ dependencies = [
  "serde_json",
  "suja-model",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

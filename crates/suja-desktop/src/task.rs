@@ -159,6 +159,7 @@ impl DesktopAgent {
     }
 
     pub async fn start(&self, task: &str, cancel: CancellationToken) -> TaskEnd {
+        tracing::debug!(%task, "desktop task started");
         let mut session = DesktopSession::new(self.client.clone(), self.vision.clone());
         let windows = match self.begin(&mut session, task).await {
             Ok(windows) => windows,
@@ -209,7 +210,9 @@ impl DesktopAgent {
     /// Runs a request that only opens an app or an address. Gives the run back when it is not
     /// one, or when the fixed path failed, so that the agent takes it.
     async fn direct_route(&self, mut run: Box<TaskRun>) -> Result<TaskEnd, Box<TaskRun>> {
-        let call = match route(&run.task) {
+        let task_route = route(&run.task);
+        tracing::debug!(route = ?task_route, "desktop task route");
+        let call = match task_route {
             Route::Agent => return Err(run),
             Route::OpenApp(name) => routed_call("open_app", json!({ "name": name })),
             Route::OpenUrl(url) => routed_call("open_url", json!({ "url": url })),
@@ -241,7 +244,11 @@ impl DesktopAgent {
             .text_reply(plan_instructions(), request, PLAN_TOKENS, cancel)
             .await
         {
-            Ok(text) => parse_plan(&text),
+            Ok(text) => {
+                let plan = parse_plan(&text);
+                tracing::debug!(?plan, "desktop task plan");
+                plan
+            }
             Err(error) => {
                 tracing::info!(%error, "no plan; the agent goes on without one");
                 Vec::new()
@@ -319,6 +326,16 @@ impl DesktopAgent {
                 }
             };
             run.replies += 1;
+            tracing::debug!(
+                reply = run.replies,
+                text = ?reply.text,
+                tool_calls = ?reply
+                    .tool_calls
+                    .iter()
+                    .map(|call| format!("{}({})", call.name, call.arguments))
+                    .collect::<Vec<_>>(),
+                "desktop agent reply"
+            );
             let calls = reply.tool_calls.clone();
             let text = reply.text.trim().to_owned();
             if !reply.is_empty() {
@@ -497,6 +514,7 @@ impl DesktopAgent {
             .map_err(|error| tracing::info!(%error, "the completion check failed"))
             .ok()?;
         let verdict = parse_verdict(&text);
+        tracing::debug!(?verdict, text = ?text.trim(), "desktop completion check");
         if let Some(verdict) = &verdict {
             self.report_progress(Progress::Checked {
                 complete: *verdict == Verdict::Complete,

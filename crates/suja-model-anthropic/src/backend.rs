@@ -75,6 +75,13 @@ impl Shared {
         cancel: &CancellationToken,
         events: &EventSender,
     ) -> Result<Finish, ModelError> {
+        tracing::debug!(
+            model = %self.options.model,
+            endpoint = %self.endpoint,
+            messages = request.transcript.len(),
+            tools = request.tools.len(),
+            "Anthropic request"
+        );
         let authorized = self.credentials.authorized().await?;
         let mut builder = authorized
             .client

@@ -138,6 +138,14 @@ impl Shared {
         audio: Option<&AudioInput>,
         cancel: &CancellationToken,
     ) -> Result<Option<Response>, ModelError> {
+        tracing::debug!(
+            model = %self.options.model,
+            endpoint = %self.endpoint,
+            messages = request.transcript.len(),
+            tools = request.tools.len(),
+            audio_seconds = audio.map(|audio| audio.samples.len() as f32 / audio.sample_rate.max(1) as f32),
+            "OpenAI-compatible request"
+        );
         let authorized = self.credentials.authorized().await?;
         let client = self.local_client.as_ref().unwrap_or(&authorized.client);
         let mut builder = client.post(&self.endpoint).json(&request_body(

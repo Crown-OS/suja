@@ -1,6 +1,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use suja_model::{
     AssistantReply, AudioInput, CancellationToken, ChatModel, Entry, Expert, FinishReason,
@@ -107,6 +108,16 @@ impl Agent {
             expert_prompt,
             conversation: Mutex::new(Conversation::default()),
             context_tokens: AtomicU32::new(0),
+        }
+    }
+
+    fn role_name(&self, role: Role) -> &str {
+        match role {
+            Role::Base => "base",
+            Role::Expert(index) => self
+                .experts
+                .get(index)
+                .map_or("expert", |expert| expert.name.as_str()),
         }
     }
 
@@ -446,6 +457,16 @@ impl Agent {
             transcript: transcript.to_vec(),
             max_reply_tokens,
         };
+        let role_name = self.role_name(role);
+        tracing::debug!(
+            role = role_name,
+            entries = transcript.len(),
+            tools = prompt.tools.len(),
+            audio = role == Role::Base && context.audio.is_some(),
+            "model call"
+        );
+        tracing::trace!(role = role_name, system = ?prompt.system, transcript = ?transcript, "model prompt");
+        let started = Instant::now();
         let cancel = context.cancel.clone();
         let mut stream = match &context.audio {
             Some(audio) if role == Role::Base => {
@@ -467,6 +488,20 @@ impl Agent {
                     (context.on_event)(TurnEvent::ToolCall(call));
                 }
                 ModelEvent::Finished(finish) => {
+                    tracing::debug!(
+                        role = role_name,
+                        reason = ?finish.reason,
+                        input_tokens = finish.usage.input_tokens,
+                        output_tokens = finish.usage.output_tokens,
+                        milliseconds = started.elapsed().as_millis(),
+                        text = ?reply.text,
+                        tool_calls = ?reply
+                            .tool_calls
+                            .iter()
+                            .map(|call| format!("{}({})", call.name, call.arguments))
+                            .collect::<Vec<_>>(),
+                        "model reply"
+                    );
                     reply.backend_data = finish.backend_data;
                     if role == Role::Base {
                         self.context_tokens
@@ -490,6 +525,8 @@ impl Agent {
         let mut results = Vec::with_capacity(calls.len());
         let mut question = None;
         for call in calls {
+            tracing::debug!(tool = %call.name, arguments = %call.arguments, "tool call");
+            let started = Instant::now();
             let outcome = match self
                 .registry
                 .call(&call.name, call.arguments.clone(), context.cancel.clone())
@@ -498,6 +535,7 @@ impl Agent {
                 Ok(outcome) => outcome,
                 Err(error) => ToolOutcome::failure(error.to_string()),
             };
+            log_tool_result(&call.name, &outcome, started);
             if outcome.needs_confirmation {
                 *pending_confirmation = Some(call.clone());
                 question = Some(outcome.spoken_summary.clone());
@@ -523,6 +561,8 @@ impl Agent {
         context: &mut TurnContext<'_, impl FnMut(TurnEvent)>,
     ) -> ToolOutcome {
         (context.on_event)(TurnEvent::ToolCall(call.clone()));
+        tracing::debug!(tool = %call.name, arguments = %call.arguments, "confirmed tool call");
+        let started = Instant::now();
         let outcome = match self
             .registry
             .call_confirmed(&call.name, call.arguments.clone(), context.cancel.clone())
@@ -531,6 +571,7 @@ impl Agent {
             Ok(outcome) => outcome,
             Err(error) => ToolOutcome::failure(error.to_string()),
         };
+        log_tool_result(&call.name, &outcome, started);
         (context.on_event)(TurnEvent::ToolResult {
             name: call.name.clone(),
             outcome: outcome.clone(),
@@ -551,6 +592,18 @@ fn say(
         text: text.to_owned(),
         ..AssistantReply::default()
     }));
+}
+
+fn log_tool_result(name: &str, outcome: &ToolOutcome, started: Instant) {
+    tracing::debug!(
+        tool = name,
+        ok = outcome.ok,
+        needs_confirmation = outcome.needs_confirmation,
+        milliseconds = started.elapsed().as_millis(),
+        spoken = ?outcome.spoken_summary,
+        "tool result"
+    );
+    tracing::trace!(tool = name, detail = ?outcome.detail_for_model, "tool result for the model");
 }
 
 fn kept_answer(answer: &str) -> String {

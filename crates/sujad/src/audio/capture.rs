@@ -96,6 +96,10 @@ impl Listening {
     fn retain_audio(&mut self, samples: &[f32]) {
         if let Some(audio) = self.audio.as_mut() {
             if audio.len() + samples.len() > MAX_AUDIO_SAMPLES {
+                tracing::debug!(
+                    recording = self.recording,
+                    "the recording is over 30 seconds: the model gets the transcript only"
+                );
                 self.audio = None;
             } else {
                 audio.extend_from_slice(samples);
@@ -147,6 +151,7 @@ fn run(
                 let failure = match open_microphone(recording, capture_audio) {
                     Ok(mic) => match transcription.reset() {
                         Ok(()) => {
+                            tracing::debug!(recording, capture_audio, "microphone streaming");
                             listening = Some(mic);
                             None
                         }

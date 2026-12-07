@@ -6,6 +6,7 @@ license.workspace = true
 description = "Claude backend of suja: the Anthropic Messages API with streamed tool use and prompt caching"
 
 [dependencies]
+tracing = { workspace = true }
 suja-model = { workspace = true }
 suja-model-http = { workspace = true }
 reqwest = { workspace = true }

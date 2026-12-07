@@ -6,6 +6,8 @@ use serde::Deserialize;
 use suja_router::{BackendConfig, LlamaConfig, ModelConfig, ron_options};
 use suja_tools::ToolSettings;
 
+use crate::logging::LogLevel;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -26,6 +28,10 @@ pub struct Config {
     pub min_free_vram_mib: u64,
     pub suggestions: SuggestionsConfig,
     pub desktop: DesktopConfig,
+    /// How much the suja crates write to the log. `Debug` writes each step, the model of each
+    /// call and its full reply. `Trace` also writes the full prompts. Neither writes the text
+    /// of the selection or the clipboard.
+    pub log_level: LogLevel,
 }
 
 /// Desktop tasks through crownos-computer-use.
@@ -94,6 +100,7 @@ impl Default for Config {
             min_free_vram_mib: 4500,
             suggestions: SuggestionsConfig::default(),
             desktop: DesktopConfig::default(),
+            log_level: LogLevel::default(),
         }
     }
 }

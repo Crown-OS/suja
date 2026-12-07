@@ -4,6 +4,7 @@ mod desktop;
 mod hold;
 mod hotkey;
 mod ipc;
+mod logging;
 mod orchestrator;
 mod overlay;
 mod suggest;
@@ -32,12 +33,8 @@ use crate::suggest::Suggester;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
     let config = Config::load()?;
+    logging::init(config.log_level);
 
     let models = load_models(&config.model_config())
         .await

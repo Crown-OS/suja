@@ -3,6 +3,10 @@
     // The chord sujad asks the compositor for: tap it for the assistant, hold it to talk.
     // The compositor can give a different chord, and the user can change it in Settings.
     hotkey: "Super",
+    // How much sujad writes to the journal: Error, Warn, Info, Debug or Trace. Debug writes
+    // each step, the model of each call and its full reply. Trace also writes the full prompts.
+    // Read it with `journalctl --user -u sujad -f`; add `-p info` to hide the debug lines.
+    log_level: Info,
     // The language models. Without this section, the local model in llama-server is the only model.
     model: (
         // Talks to you. A fast local model keeps the first word quick.

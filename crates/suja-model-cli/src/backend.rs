@@ -28,6 +28,13 @@ impl CliBackend {
         Self::Codex(Arc::new(options))
     }
 
+    fn model(&self) -> Option<&str> {
+        match self {
+            Self::ClaudeCode(options) => options.model.as_deref(),
+            Self::Codex(options) => options.model.as_deref(),
+        }
+    }
+
     fn command(&self, request: &TurnRequest) -> CliRun {
         let conversation = render_conversation(&request.transcript);
         match self {
@@ -104,6 +111,12 @@ impl ChatModel for CliBackend {
         let (events, stream) = mpsc::unbounded_channel();
         let command = self.command(&request);
         let is_claude_code = matches!(self, Self::ClaudeCode(_));
+        tracing::debug!(
+            program = %command.program,
+            model = self.model().unwrap_or("default"),
+            messages = request.transcript.len(),
+            "agent CLI request"
+        );
         tokio::spawn(async move {
             let finish = if is_claude_code {
                 run(command, ClaudeCodeParser::default(), &cancel, &events).await

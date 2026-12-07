@@ -71,6 +71,7 @@ pub fn spawn(
                 }
                 let sender = chunks_tx.clone();
                 let turn_id = job.turn_id;
+                let started = std::time::Instant::now();
                 let gate = current.clone();
                 let result = synthesizer.synthesize(
                     &job.text,
@@ -92,6 +93,13 @@ pub fn spawn(
                     }
                     player.enqueue(&chunk);
                 }
+                tracing::debug!(
+                    turn = turn_id,
+                    characters = job.text.chars().count(),
+                    milliseconds = started.elapsed().as_millis(),
+                    ok = result.is_ok(),
+                    "speech synthesized"
+                );
                 match result {
                     Ok(_) => {
                         let _ = events.send(TtsEvent::Finished { turn_id });
