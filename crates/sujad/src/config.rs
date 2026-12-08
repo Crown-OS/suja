@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use crownos_config::schema::Inference;
 use crownos_config::{Keybind, Mods};
 use serde::Deserialize;
 use suja_router::{BackendConfig, LlamaConfig, ModelConfig, ron_options};
 use suja_tools::ToolSettings;
 
+use crate::local_models;
 use crate::logging::LogLevel;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -32,6 +34,9 @@ pub struct Config {
     /// call and its full reply. `Trace` also writes the full prompts. Neither writes the text
     /// of the selection or the clipboard.
     pub log_level: LogLevel,
+    /// The choices of Settings > Local AI, which go before `model`.
+    #[serde(skip)]
+    pub local_models: Inference,
 }
 
 /// Desktop tasks through crownos-computer-use.
@@ -101,6 +106,7 @@ impl Default for Config {
             suggestions: SuggestionsConfig::default(),
             desktop: DesktopConfig::default(),
             log_level: LogLevel::default(),
+            local_models: Inference::default(),
         }
     }
 }
@@ -123,6 +129,13 @@ impl Config {
     }
 
     pub fn load() -> Result<Self> {
+        Ok(Self {
+            local_models: local_models::load(),
+            ..Self::load_file()?
+        })
+    }
+
+    fn load_file() -> Result<Self> {
         let Some(path) = Self::path() else {
             return Ok(Self::default());
         };
@@ -137,6 +150,11 @@ impl Config {
     }
 
     pub fn model_config(&self) -> ModelConfig {
+        local_models::apply(self.configured_models(), &self.local_models)
+    }
+
+    /// The models of `suja.ron` alone.
+    fn configured_models(&self) -> ModelConfig {
         self.model.clone().unwrap_or_else(|| ModelConfig {
             base: BackendConfig::Llama(LlamaConfig {
                 model_file: self.model_file.clone(),
