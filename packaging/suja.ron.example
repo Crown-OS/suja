@@ -13,6 +13,10 @@
         base: Llama(model_file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", min_free_vram_mib: 4500),
         // For microphone audio, use an audio-capable local llama-server as the base.
         // base: OpenAiCompatible(base_url: "http://127.0.0.1:8080/v1", model: "gemma-4-e2b", context_tokens: 8192, audio_input: true),
+        // A model that crownos-inferenced serves, by its id in `crown-infer list`. Settings >
+        // Local AI does the same without this file: with its switch on, its assistant model
+        // replaces this base and its expert model joins the experts.
+        // base: CrownInference(model: "Qwen3-4B-Instruct-2507-Q4_K_M"),
         // Used when the base does not load, for example with too little free VRAM.
         // LM Studio, Ollama, llama-server and vLLM all speak this API.
         base_fallback: OpenAiCompatible(base_url: "http://127.0.0.1:1234/v1", model: "qwen3-4b"),
