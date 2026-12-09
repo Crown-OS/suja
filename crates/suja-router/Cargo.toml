@@ -13,6 +13,8 @@ suja-model-openai = { workspace = true }
 suja-model-anthropic = { workspace = true }
 suja-model-cli = { workspace = true }
 serde = { workspace = true }
+reqwest = { workspace = true }
+dirs = { workspace = true }
 ron = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

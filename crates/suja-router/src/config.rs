@@ -4,6 +4,8 @@ use suja_model_anthropic::AnthropicOptions;
 use suja_model_cli::{ClaudeCodeOptions, CodexOptions};
 use suja_model_openai::OpenAiOptions;
 
+use crate::crown_inference::CrownInferenceOptions;
+
 const DEFAULT_MODEL_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
 
 /// The `model` section of `suja.ron`.
@@ -44,6 +46,8 @@ pub enum BackendConfig {
     ClaudeCode(ClaudeCodeOptions),
     /// `codex exec` with your Codex login in a read-only sandbox.
     Codex(CodexOptions),
+    /// A model that crownos-inferenced serves on this computer.
+    CrownInference(CrownInferenceOptions),
 }
 
 impl BackendConfig {
@@ -59,6 +63,10 @@ impl BackendConfig {
             Self::Codex(options) => format!(
                 "Codex {}",
                 options.model.as_deref().unwrap_or("default model")
+            ),
+            Self::CrownInference(options) => format!(
+                "crownos-inference {}",
+                options.model.as_deref().unwrap_or("first local model")
             ),
         }
     }

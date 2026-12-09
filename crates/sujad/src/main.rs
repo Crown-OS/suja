@@ -4,6 +4,7 @@ mod desktop;
 mod hold;
 mod hotkey;
 mod ipc;
+mod local_models;
 mod logging;
 mod orchestrator;
 mod overlay;
@@ -12,6 +13,7 @@ mod tts_thread;
 mod turn;
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
@@ -32,9 +34,11 @@ use crate::orchestrator::{Inputs, Orchestrator, Outputs, Services};
 use crate::suggest::Suggester;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> Result<ExitCode> {
     let config = Config::load()?;
     logging::init(config.log_level);
+    let (_local_models, mut local_models_changed) =
+        local_models::watch_changes(config.local_models.clone());
 
     let models = load_models(&config.model_config())
         .await
@@ -117,9 +121,13 @@ async fn main() -> Result<()> {
     );
     tracing::info!(preferred_hotkey = %config.hotkey, "sujad ready");
     tokio::select! {
-        result = ipc.run() => result,
-        result = orchestrator.run() => result,
-        _ = terminate() => Ok(()),
+        result = ipc.run() => result.map(|()| ExitCode::SUCCESS),
+        result = orchestrator.run() => result.map(|()| ExitCode::SUCCESS),
+        _ = terminate() => Ok(ExitCode::SUCCESS),
+        Some(()) = local_models_changed.recv() => {
+            tracing::info!("the local model settings changed, restarting");
+            Ok(ExitCode::from(local_models::RESTART_EXIT_STATUS))
+        }
     }
 }
 

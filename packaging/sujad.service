@@ -12,6 +12,9 @@ ExecStart=/usr/bin/sujad
 # sujad stops when a model is missing. The delay grows to 10 minutes, so a
 # missing model or GPU does not restart it in a tight loop.
 Restart=on-failure
+# sujad exits with 75 when Settings > Local AI changes, to load the new models.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 RestartSec=3
 RestartSteps=8
 RestartMaxDelaySec=10min

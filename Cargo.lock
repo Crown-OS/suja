@@ -3039,6 +3039,8 @@ dependencies = [
 name = "suja-router"
 version = "0.1.0"
 dependencies = [
+ "dirs",
+ "reqwest",
  "ron 0.10.1",
  "serde",
  "suja-model",

@@ -6,6 +6,7 @@ use suja_model_cli::CliBackend;
 use suja_model_openai::OpenAiBackend;
 
 use crate::config::{BackendConfig, LlamaConfig, ModelConfig};
+use crate::crown_inference;
 use crate::error::RouterError;
 
 pub struct LoadedModels {
@@ -59,6 +60,7 @@ async fn build_backend(config: &BackendConfig) -> Result<Arc<dyn ChatModel>, Rou
         BackendConfig::Anthropic(options) => Arc::new(AnthropicBackend::new(options.clone())?),
         BackendConfig::ClaudeCode(options) => Arc::new(CliBackend::claude_code(options.clone())),
         BackendConfig::Codex(options) => Arc::new(CliBackend::codex(options.clone())),
+        BackendConfig::CrownInference(options) => crown_inference::load(options).await?,
     })
 }
 
