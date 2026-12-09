@@ -28,7 +28,8 @@ depends=(glibc gcc-libs nvidia-utils llama-cpp ggml-cuda onnxruntime pipewire
          tar bzip2)
 makedepends=(cargo clang git)
 optdepends=('crownbar: companion orb widget'
-            'onnxruntime-cuda: speech recognition on the NVIDIA GPU (stt_gpu in suja.ron)')
+            'onnxruntime-cuda: speech recognition on the NVIDIA GPU (stt_gpu in suja.ron)'
+            'crownos-inference: the local models chosen in Settings > Local AI')
 options=(!lto !debug)
 
 _workspace="$startdir/.."
