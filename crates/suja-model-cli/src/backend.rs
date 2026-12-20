@@ -99,6 +99,10 @@ impl CliBackend {
 }
 
 impl ChatModel for CliBackend {
+    fn accepts_tools(&self) -> bool {
+        false
+    }
+
     fn capabilities(&self) -> ModelCapabilities {
         ModelCapabilities {
             context_tokens: CONTEXT_TOKENS,

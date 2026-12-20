@@ -14,7 +14,7 @@ use crate::conversation::Conversation;
 use crate::error::AgentError;
 use crate::handoff::{HANDOFF_TOOL, addressed_expert, expert_view, handoff_target, handoff_tool};
 use crate::system_prompt::{
-    EXPERT_INSTRUCTIONS, HANDOFF_INSTRUCTIONS, INSTRUCTIONS, user_turn_prefix,
+    CLI_INSTRUCTIONS, EXPERT_INSTRUCTIONS, HANDOFF_INSTRUCTIONS, INSTRUCTIONS, user_turn_prefix,
 };
 
 const MAX_TOOL_HOPS: usize = 3;
@@ -86,7 +86,12 @@ impl Agent {
             system: Arc::from(EXPERT_INSTRUCTIONS),
             tools: tools.iter().cloned().collect(),
         };
-        let base_prompt = if experts.is_empty() {
+        let base_prompt = if !base.accepts_tools() {
+            Prompt {
+                system: Arc::from(CLI_INSTRUCTIONS),
+                tools: Arc::from([]),
+            }
+        } else if experts.is_empty() {
             Prompt {
                 system: Arc::from(INSTRUCTIONS),
                 tools: tools.into(),
