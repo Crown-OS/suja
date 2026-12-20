@@ -41,6 +41,10 @@ impl PlaybackControl {
         self.shared.turn.load(Ordering::Acquire) == turn
     }
 
+    pub fn first_playback(&self, turn: u64) -> Option<std::time::Instant> {
+        self.shared.first.get(turn)
+    }
+
     pub fn drained(&self) -> bool {
         self.shared.queued.load(Ordering::Acquire) == 0
     }
@@ -50,6 +54,7 @@ impl PlaybackControl {
 struct Shared {
     turn: AtomicU64,
     queued: AtomicUsize,
+    first: super::stamp::FirstPlayback,
 }
 
 struct RealtimeState {
@@ -225,7 +230,15 @@ impl RealtimeState {
                     }
                 }
             }
+            if self.shared.turn.load(Ordering::Acquire) != selected {
+                written = 0;
+            }
+            if written > 0 {
+                self.shared.first.record(selected);
+            }
+            output[written..].fill([0; SAMPLE_BYTES]);
             self.shared.queued.fetch_sub(consumed, Ordering::AcqRel);
+            return;
         }
         output[written..].fill([0; SAMPLE_BYTES]);
     }
@@ -300,3 +313,6 @@ mod tests {
         assert_eq!(shared.queued.load(Ordering::Acquire), 0);
     }
 }
+
+#[cfg(test)]
+mod timing_tests;

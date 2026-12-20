@@ -36,6 +36,10 @@ impl TtsHandle {
         self.playback.select(turn_id);
     }
 
+    pub fn first_playback(&self, turn: u64) -> Option<std::time::Instant> {
+        self.playback.first_playback(turn)
+    }
+
     pub fn playback_drained(&self) -> bool {
         self.playback.drained()
     }

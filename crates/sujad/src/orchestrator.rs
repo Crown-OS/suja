@@ -275,7 +275,8 @@ impl Orchestrator {
             name: DESKTOP_TASK_TOOL.to_owned(),
             arguments: serde_json::json!({ "task": pill.task }),
         };
-        self.spawn_turn(move |agent, cancel, on_event| async move {
+        self.spawn_turn(move |agent, cancel, on_event, inference| async move {
+            let _ = inference.set(std::time::Instant::now());
             agent.run_chosen(&request, call, cancel, on_event).await
         });
     }
@@ -490,7 +491,7 @@ impl Orchestrator {
     }
 
     fn read_terminal(&mut self) {
-        self.spawn_turn(move |_, cancel, mut emit| async move {
+        self.spawn_turn(move |_, cancel, mut emit, _| async move {
             let spoken = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Ok(TurnReport::default()),
@@ -514,7 +515,7 @@ impl Orchestrator {
                 self.say("Say set volume to a number from zero to one hundred percent.".into());
                 return;
             }
-            self.spawn_turn(move |_, cancel, mut emit| async move {
+            self.spawn_turn(move |_, cancel, mut emit, _| async move {
                 let reply = match executor.try_lock() {
                     Ok(mut controller) => controller.run(&grant, intent, cancel).await,
                     Err(_) => "A volume change is already in progress.".into(),
@@ -535,7 +536,7 @@ impl Orchestrator {
         }
         let context = self.services.context.clone();
         tracing::debug!(%text, audio = audio.is_some(), "voice turn");
-        self.spawn_turn(move |agent, cancel, on_event| async move {
+        self.spawn_turn(move |agent, cancel, on_event, inference| async move {
             let screen = match context {
                 Some(collector) => collector.snapshot().await.render(),
                 None => None,
@@ -544,6 +545,7 @@ impl Orchestrator {
                 screen_chars = screen.as_deref().map_or(0, |screen| screen.chars().count()),
                 "screen context"
             );
+            let _ = inference.set(std::time::Instant::now());
             agent
                 .turn_with_audio(&text, screen.as_deref(), audio, cancel, on_event)
                 .await
@@ -553,7 +555,14 @@ impl Orchestrator {
     /// Starts a turn and runs `run` for it in the background.
     fn spawn_turn<Run, Running>(&mut self, run: Run)
     where
-        Run: FnOnce(Arc<Agent>, CancellationToken, TurnEventSink) -> Running + Send + 'static,
+        Run: FnOnce(
+                Arc<Agent>,
+                CancellationToken,
+                TurnEventSink,
+                Arc<std::sync::OnceLock<std::time::Instant>>,
+            ) -> Running
+            + Send
+            + 'static,
         Running: Future<Output = Result<TurnReport, AgentError>> + Send + 'static,
     {
         let turn_id = self.begin_turn();
@@ -561,7 +570,7 @@ impl Orchestrator {
             return;
         };
         tracing::debug!(turn = turn_id, "turn started");
-        turn.clock.mark_llm_start();
+        let inference = turn.clock.inference.clone();
         let cancel = turn.cancel.clone();
         let agent = self.services.agent.clone();
         let events = self.turn_events.clone();
@@ -571,7 +580,7 @@ impl Orchestrator {
             let on_event: TurnEventSink = Box::new(move |event| {
                 let _ = sink.send((turn_id, event));
             });
-            if let Err(error) = run(agent, cancel, on_event).await {
+            if let Err(error) = run(agent, cancel, on_event, inference).await {
                 tracing::error!(%error, turn_id, "turn failed");
                 let _ = events.send((
                     turn_id,
@@ -724,7 +733,6 @@ impl Orchestrator {
             TtsEvent::FirstAudio { turn_id } => {
                 let live = self
                     .with_turn(turn_id, |turn| {
-                        turn.clock.mark_first_audio();
                         turn.spoke = true;
                     })
                     .is_some();
@@ -787,7 +795,8 @@ impl Orchestrator {
         let Some(mut turn) = self.turn.take() else {
             return;
         };
-        turn.clock.mark_playback_done();
+        turn.clock
+            .mark_playback_done(self.services.tts.first_playback(turn.id));
         self.last_activity = tokio::time::Instant::now();
         self.emit(Event::TurnFinished(protocol::TurnFinished {
             timings: turn.clock.timings,
