@@ -337,3 +337,6 @@ fn incremental_decode_checks_cancellation_before_the_first_chunk() -> Result<()>
     }
     Ok(())
 }
+
+#[path = "live_speech/turns.rs"]
+mod turns;
