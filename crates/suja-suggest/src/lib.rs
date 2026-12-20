@@ -23,6 +23,7 @@ pub use pack::{
 };
 pub use preferences::{Feedback, Preferences, screen_key};
 pub use rank::{MIN_SCORE, rank};
+pub use rules::app_suggestion;
 pub use suggestion::{Source, Suggestion};
 pub use utils::document::{document_and_project, is_env_file};
 

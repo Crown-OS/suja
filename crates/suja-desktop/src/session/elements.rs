@@ -68,6 +68,7 @@ impl DesktopSession {
         element: &Element,
         action: Action,
     ) -> Result<Result<Element, Refused>, DesktopError> {
+        self.begin_action().await?;
         let mut current = element.clone();
         let (mut refound, mut waited) = (false, false);
         loop {
@@ -403,6 +404,7 @@ impl DesktopSession {
             Ok(found) => found,
             Err(refused) => return Ok(StepOutcome::failed(format!("Not typed: {refused}."))),
         };
+        self.begin_action().await?;
         let outcome = self
             .client
             .type_secret(&field.reference.to_string(), name)

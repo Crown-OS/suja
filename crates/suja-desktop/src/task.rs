@@ -160,9 +160,10 @@ impl DesktopAgent {
 
     pub async fn start(&self, task: &str, cancel: CancellationToken) -> TaskEnd {
         tracing::debug!(%task, "desktop task started");
-        let mut session = DesktopSession::new(self.client.clone(), self.vision.clone());
-        let windows = match self.begin(&mut session, task).await {
-            Ok(windows) => windows,
+        let session =
+            DesktopSession::new(self.client.clone(), self.vision.clone(), task_title(task));
+        let windows = match self.client.list_windows().await {
+            Ok(windows) => windows_text(&windows),
             Err(error) => return TaskEnd::Finished(failed_to_start(error)),
         };
         let run = TaskRun {
@@ -195,16 +196,6 @@ impl DesktopAgent {
         }
         run.transcript.push(Entry::User(opening));
         self.drive(run, cancel).await
-    }
-
-    async fn begin(
-        &self,
-        session: &mut DesktopSession,
-        task: &str,
-    ) -> Result<String, DesktopError> {
-        session.client().begin_task(&task_title(task)).await?;
-        let windows = session.client().list_windows().await?;
-        Ok(windows_text(&windows))
     }
 
     /// Runs a request that only opens an app or an address. Gives the run back when it is not
@@ -616,6 +607,9 @@ impl DesktopAgent {
 
     async fn finish(&self, mut run: TaskRun, status: TaskStatus, summary: String) -> TaskEnd {
         run.session.end().await;
+        if status == TaskStatus::Stopped {
+            self.client.disconnect_after_stop().await;
+        }
         tracing::info!(?status, steps = run.steps, "desktop task finished");
         TaskEnd::Finished(Report {
             status,

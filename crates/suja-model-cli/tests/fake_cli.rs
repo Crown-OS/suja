@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use suja_model::{CancellationToken, ChatModel, Entry, FinishReason, ModelEvent, TurnRequest};
-use suja_model_cli::{ClaudeCodeOptions, CliBackend};
+use suja_model_cli::{ClaudeCodeOptions, CliBackend, CodexOptions};
 
 /// A program that saves its arguments and stdin next to itself and prints `lines`.
 async fn fake_program(name: &str, lines: &[String]) -> std::io::Result<PathBuf> {
@@ -80,6 +80,43 @@ async fn claude_code_gets_the_conversation_on_stdin_and_its_text_streams_out() -
         tokio::fs::read_to_string(directory.join("stdin")).await?,
         "when should I visit Kyoto"
     );
+    tokio::fs::remove_dir_all(directory).await
+}
+
+#[tokio::test]
+async fn codex_uses_the_chosen_model_in_read_only_mode() -> std::io::Result<()> {
+    let program = fake_program(
+        "codex",
+        &[
+            json!({"type":"item.completed","item":{"type":"agent_message","text":"Hello."}})
+                .to_string(),
+        ],
+    )
+    .await?;
+    let backend = CliBackend::codex(CodexOptions {
+        program: program.display().to_string(),
+        model: Some("test-model".into()),
+        ..Default::default()
+    });
+    assert!(!backend.accepts_tools());
+    let mut stream = backend.stream(
+        TurnRequest {
+            system: Arc::from("Speak briefly."),
+            tools: Arc::from([]),
+            transcript: vec![Entry::User("Hi".into())],
+            max_reply_tokens: 16,
+        },
+        CancellationToken::new(),
+    );
+    assert!(matches!(stream.recv().await, Some(Ok(ModelEvent::Text(text))) if text == "Hello."));
+    assert!(matches!(
+        stream.recv().await,
+        Some(Ok(ModelEvent::Finished(_)))
+    ));
+    let directory = program.parent().map(PathBuf::from).unwrap_or_default();
+    let arguments = tokio::fs::read_to_string(directory.join("arguments")).await?;
+    assert!(arguments.contains("-m\ntest-model\n"));
+    assert!(arguments.contains("--sandbox\nread-only\n"));
     tokio::fs::remove_dir_all(directory).await
 }
 

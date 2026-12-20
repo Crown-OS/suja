@@ -22,6 +22,7 @@ pub const WINDOW: &str = "settings-1";
 /// What the fake daemon was asked, and what it answers next.
 #[derive(Default)]
 pub struct DaemonState {
+    pub connections: u32,
     pub tasks: Vec<String>,
     pub ended: u32,
     pub acts: Vec<(String, Action)>,
@@ -80,6 +81,7 @@ fn settings_window() -> WindowInfo {
 
 impl Handler for FakeDaemon<'_> {
     fn hello(&mut self, _agent: String, _color: u32, _agent_pid: u32) -> Result<u32, RemoteError> {
+        self.state.lock().map_err(poisoned)?.connections += 1;
         Ok(0x24_83_ff)
     }
 

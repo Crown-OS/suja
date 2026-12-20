@@ -25,3 +25,16 @@ pub enum Source {
     Procedure,
     Model,
 }
+
+impl Suggestion {
+    pub fn is_read_only(&self) -> bool {
+        self.source == Source::Rule
+            && matches!(
+                self.kind.as_str(),
+                "browser.summarize"
+                    | "browser.review_pull_request"
+                    | "editor.explain"
+                    | "terminal.explain"
+            )
+    }
+}

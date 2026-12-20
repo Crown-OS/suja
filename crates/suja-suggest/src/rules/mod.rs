@@ -1,6 +1,7 @@
 //! Small detectors for screens where a good task is known. Each rule is one
 //! file.
 
+mod app;
 mod env_file;
 mod failed_command;
 mod merge_conflict;
@@ -10,6 +11,8 @@ use std::collections::BTreeSet;
 
 use crate::pack::ContextPack;
 use crate::suggestion::Suggestion;
+
+pub use app::app_suggestion;
 
 /// What a rule may look at besides the pack.
 pub struct RuleInput<'a> {

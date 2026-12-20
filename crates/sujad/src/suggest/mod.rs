@@ -2,6 +2,7 @@
 //! local model's order.
 
 mod engine;
+mod fallback;
 mod pack;
 mod vault;
 
@@ -14,6 +15,7 @@ use suja_suggest::{
     screen_key,
 };
 
+pub use fallback::requests_access;
 pub use pack::local_pack;
 
 /// The first pills of a press.
@@ -64,6 +66,7 @@ impl Suggester {
             return Prepared::Fullscreen;
         }
         let (engine_pack, vault_names) = tokio::join!(engine::engine_pack(), vault::vault_names());
+        let focus_only = engine_pack.is_none();
         let local = local_pack(focused.as_ref());
         let pack = match engine_pack {
             Some(engine_pack) => {
@@ -99,7 +102,13 @@ impl Suggester {
                 screen,
             }));
         }
-        let candidates = suja_suggest::candidates(&pack, &vault_names);
+        let mut candidates = suja_suggest::candidates(&pack, &vault_names);
+        if candidates.is_empty() && focus_only {
+            candidates.extend(fallback::suggest(
+                focused.as_ref(),
+                self.context.window_access_revoked(),
+            ));
+        }
         let pills = match self.preferences.lock() {
             Ok(preferences) => rank(
                 candidates,
@@ -139,6 +148,9 @@ impl Suggester {
 
     /// Learns from what the user did with the pills of `pack`.
     pub fn feedback(&self, pack: &ContextPack, shown: &[Suggestion], chosen: Option<usize>) {
+        if shown.iter().any(requests_access) {
+            return;
+        }
         let screen = screen_key(pack);
         let now = Instant::now();
         if let Ok(mut preferences) = self.preferences.lock() {

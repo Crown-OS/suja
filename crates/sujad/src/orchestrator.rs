@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::audio::capture::{CaptureEvent, ListenHandle, SpeechEvent};
+use crate::desktop::SuggestionMode;
 use crate::hold::{HoldAction, HoldTracker, PressId};
 use crate::hotkey::HotkeyEvent;
 use crate::ipc::Request;
@@ -44,6 +45,7 @@ pub struct Services {
     pub agent: Arc<Agent>,
     pub context: Option<Arc<suja_context::Collector>>,
     pub suggester: Option<Arc<Suggester>>,
+    pub suggestion_mode: SuggestionMode,
     pub listen: ListenHandle,
     pub tts: TtsHandle,
     pub tts_events: mpsc::UnboundedSender<TtsEvent>,
@@ -186,7 +188,17 @@ impl Orchestrator {
                 if let Some((pill, outcome)) = self.overlay.choose(id) {
                     self.emit_overlay(Output::Hide(suja_proto::OverlayClosed::Chosen));
                     self.learn(&outcome);
-                    self.start_task(pill);
+                    if crate::suggest::requests_access(&pill) {
+                        if let Some(context) = &self.services.context
+                            && let Err(error) = context.request_window_access()
+                        {
+                            self.emit(Event::Failure(protocol::Failure {
+                                message: error.to_string(),
+                            }));
+                        }
+                    } else {
+                        self.start_task(pill, outcome.pack.focus.as_ref());
+                    }
                 }
             }
             Request::Dismiss => {
@@ -258,10 +270,7 @@ impl Orchestrator {
         }
     }
 
-    /// Runs the task of a chosen pill as a desktop task. Its result is spoken
-    /// like the answer to a voice request, and a question from the task waits
-    /// for a spoken yes.
-    fn start_task(&mut self, pill: suja_suggest::Suggestion) {
+    fn start_task(&mut self, pill: suja_suggest::Suggestion, focus: Option<&suja_suggest::Focus>) {
         tracing::info!(label = %pill.label, kind = %pill.kind, secrets = ?pill.secrets, "task chosen");
         tracing::debug!(task = ?pill.task, "task of the chosen pill");
         self.cancel_turn();
@@ -269,6 +278,25 @@ impl Orchestrator {
         self.emit(Event::FinalTranscript(protocol::FinalTranscript {
             text: pill.label.clone(),
         }));
+        match self.services.suggestion_mode {
+            SuggestionMode::ReadOnly if pill.is_read_only() => {
+                let screen = focus.map(|window| {
+                    format!("focused app={:?} title={:?}", window.app_id, window.title)
+                });
+                self.spawn_turn(move |agent, cancel, on_event, inference| async move {
+                    let _ = inference.set(std::time::Instant::now());
+                    agent
+                        .turn(&pill.task, screen.as_deref(), cancel, on_event)
+                        .await
+                });
+                return;
+            }
+            SuggestionMode::ReadOnly | SuggestionMode::Disabled => {
+                self.say("This suggestion needs desktop controls. Check the Suja model and desktop settings.".into());
+                return;
+            }
+            SuggestionMode::Desktop => {}
+        }
         let request = format!("I chose the suggestion \"{}\".", pill.label);
         let call = ToolCall {
             id: format!("suggestion-{}", self.next_turn),

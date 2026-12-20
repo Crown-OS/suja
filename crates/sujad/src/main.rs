@@ -68,7 +68,9 @@ async fn main() -> Result<ExitCode> {
     let base_model = models.base.clone();
     let mut registry = Registry::default();
     let (desktop_tx, desktop) = mpsc::unbounded_channel();
-    if !local_only {
+    let suggestion_mode = if local_only {
+        desktop::SuggestionMode::Disabled
+    } else {
         registry = Registry::with_defaults(&config.tool_settings());
         desktop::register(
             &mut registry,
@@ -76,8 +78,8 @@ async fn main() -> Result<ExitCode> {
             &models.base,
             &models.experts,
             desktop_tx,
-        );
-    }
+        )
+    };
     let agent = Arc::new(Agent::new(models.base, models.experts, Arc::new(registry)));
 
     let paths = ModelPaths::discover(&config.tts.model_dir).context("speech models")?;
@@ -110,7 +112,7 @@ async fn main() -> Result<ExitCode> {
         (!local_only).then(|| Arc::new(suja_context::Collector::start(Duration::from_millis(200))));
     let suggester = context.as_ref().map(|collector| {
         Arc::new(Suggester::new(
-            config.suggestions.model_order.then_some(base_model),
+            (config.suggestions.model_order && base_model.accepts_tools()).then_some(base_model),
             collector.clone(),
         ))
     });
@@ -151,6 +153,7 @@ async fn main() -> Result<ExitCode> {
             agent,
             context,
             suggester,
+            suggestion_mode,
             listen,
             tts,
             tts_events: tts_events_tx,
@@ -163,7 +166,7 @@ async fn main() -> Result<ExitCode> {
         result = orchestrator.run() => result.map(|()| ExitCode::SUCCESS),
         _ = terminate() => Ok(ExitCode::SUCCESS),
         Some(()) = local_models_changed.recv() => {
-            tracing::info!("the local model settings changed, restarting");
+            tracing::info!("the model settings changed, restarting");
             Ok(ExitCode::from(local_models::RESTART_EXIT_STATUS))
         }
     }

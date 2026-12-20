@@ -29,7 +29,7 @@ const ERROR_STARTS: [&str; 8] = [
 
 const ERROR_PARTS: [&str; 3] = [": command not found", "exited with code", "build failed"];
 
-fn is_terminal(app_id: &str) -> bool {
+pub fn is_terminal(app_id: &str) -> bool {
     let app_id = app_id.to_ascii_lowercase();
     TERMINALS.iter().any(|terminal| app_id.contains(terminal))
 }

@@ -50,6 +50,11 @@ pub trait ChatModel: Send + Sync {
         false
     }
 
+    /// Can this model call tools supplied in the request?
+    fn accepts_tools(&self) -> bool {
+        true
+    }
+
     /// Attaches audio to the last user message of this request.
     fn stream_with_audio(
         &self,

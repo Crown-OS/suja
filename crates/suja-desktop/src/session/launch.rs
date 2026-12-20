@@ -116,6 +116,7 @@ impl DesktopSession {
             )));
         };
         if agent_browser {
+            self.begin_action().await?;
             let tab = self.client.open_url(&url).await?;
             self.current = Some(tab.identifier.clone());
             let observation = self.observe(&tab.identifier).await?;
