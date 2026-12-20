@@ -13,6 +13,7 @@ use crate::logging::LogLevel;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub microphone_consent: bool,
     /// The chord sujad asks the compositor for. The user can give the action
     /// a different chord in the settings.
     pub hotkey: Keybind,
@@ -93,6 +94,7 @@ pub struct TtsConfig {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            microphone_consent: false,
             hotkey: Keybind::new(Mods::META, None),
             model: None,
             model_file: LlamaConfig::default().model_file,
@@ -128,7 +130,10 @@ impl Config {
         dirs::config_dir().map(|dir| dir.join("crownos/suja.ron"))
     }
 
-    pub fn load() -> Result<Self> {
+    pub fn load(local_only: bool) -> Result<Self> {
+        if local_only {
+            return Self::load_file();
+        }
         Ok(Self {
             local_models: local_models::load(),
             ..Self::load_file()?
@@ -151,6 +156,21 @@ impl Config {
 
     pub fn model_config(&self) -> ModelConfig {
         local_models::apply(self.configured_models(), &self.local_models)
+    }
+
+    pub fn local_model(&self) -> ModelConfig {
+        let base = match self.configured_models().base {
+            BackendConfig::Llama(options) => options,
+            _ => LlamaConfig {
+                model_file: self.model_file.clone(),
+                min_free_vram_mib: self.min_free_vram_mib,
+                ..LlamaConfig::default()
+            },
+        };
+        ModelConfig {
+            base: BackendConfig::Llama(base),
+            ..ModelConfig::default()
+        }
     }
 
     /// The models of `suja.ron` alone.
@@ -206,6 +226,23 @@ mod tests {
         assert_eq!(models.experts[0].name, "claude");
         assert!(config.desktop.enabled);
         assert_eq!(config.desktop.max_steps, 30);
+        Ok(())
+    }
+
+    #[test]
+    fn local_profile_discards_remote_routes_and_requires_opt_in() -> Result<()> {
+        let mut config: Config =
+            ron_options().from_str(include_str!("../../../packaging/suja.ron.example"))?;
+        assert!(!config.microphone_consent);
+        let Some(model) = config.model.as_mut() else {
+            anyhow::bail!("missing example model")
+        };
+        model.base = model.experts[0].backend.clone();
+        config.local_models.enabled = true;
+        let local = config.local_model();
+        assert!(matches!(local.base, BackendConfig::Llama(_)));
+        assert!(local.experts.is_empty());
+        assert!(local.base_fallback.is_none());
         Ok(())
     }
 

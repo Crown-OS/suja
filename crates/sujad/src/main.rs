@@ -35,25 +35,49 @@ use crate::suggest::Suggester;
 
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
-    let config = Config::load()?;
-    logging::init(config.log_level);
-    let (_local_models, mut local_models_changed) =
-        local_models::watch_changes(config.local_models.clone());
+    let local_only = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => true,
+        [arg] if arg == "--local-only" => true,
+        [arg] if arg == "--legacy" => false,
+        _ => anyhow::bail!("usage: sujad [--local-only | --legacy]"),
+    };
+    let config = Config::load(local_only)?;
+    if local_only && !config.microphone_consent {
+        eprintln!("Suja is off. Set microphone_consent: true in suja.ron to enable hold to talk.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !local_only {
+        logging::init(config.log_level);
+    }
+    let (_local_models, mut local_models_changed) = if local_only {
+        (None, mpsc::unbounded_channel().1)
+    } else {
+        let (subscription, receiver) = local_models::watch_changes(config.local_models.clone());
+        (Some(subscription), receiver)
+    };
 
-    let models = load_models(&config.model_config())
+    let routes = if local_only {
+        config.local_model()
+    } else {
+        config.model_config()
+    };
+    let models = load_models(&routes)
         .await
         .context("load the language models")?;
     tracing::info!(models = %models.description, "language models ready");
     let base_model = models.base.clone();
-    let mut registry = Registry::with_defaults(&config.tool_settings());
+    let mut registry = Registry::default();
     let (desktop_tx, desktop) = mpsc::unbounded_channel();
-    desktop::register(
-        &mut registry,
-        &config,
-        &models.base,
-        &models.experts,
-        desktop_tx,
-    );
+    if !local_only {
+        registry = Registry::with_defaults(&config.tool_settings());
+        desktop::register(
+            &mut registry,
+            &config,
+            &models.base,
+            &models.experts,
+            desktop_tx,
+        );
+    }
     let agent = Arc::new(Agent::new(models.base, models.experts, Arc::new(registry)));
 
     let paths = ModelPaths::discover(&config.tts.model_dir).context("speech models")?;
@@ -81,21 +105,28 @@ async fn main() -> Result<ExitCode> {
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (state_tx, state_rx) = watch::channel(AssistantState::Idle);
     let context_tokens = Arc::new(AtomicU32::new(0));
-    let context = Arc::new(suja_context::Collector::start(Duration::from_millis(200)));
-    let suggester = Arc::new(Suggester::new(
-        config.suggestions.model_order.then_some(base_model),
-        context.clone(),
-    ));
-    let ipc = IpcServer::bind(
-        Shared {
-            state: state_rx,
-            model: models.description,
-            tts_backend: config.tts.backend.clone(),
-            context_tokens: context_tokens.clone(),
-        },
-        requests_tx,
-        events_rx,
-    )?;
+    let context =
+        (!local_only).then(|| Arc::new(suja_context::Collector::start(Duration::from_millis(200))));
+    let suggester = context.as_ref().map(|collector| {
+        Arc::new(Suggester::new(
+            config.suggestions.model_order.then_some(base_model),
+            collector.clone(),
+        ))
+    });
+    let ipc = (!local_only)
+        .then(|| {
+            IpcServer::bind(
+                Shared {
+                    state: state_rx,
+                    model: models.description,
+                    tts_backend: config.tts.backend.clone(),
+                    context_tokens: context_tokens.clone(),
+                },
+                requests_tx,
+                events_rx,
+            )
+        })
+        .transpose()?;
     let orchestrator = Orchestrator::new(
         Inputs {
             requests,
@@ -121,7 +152,7 @@ async fn main() -> Result<ExitCode> {
     );
     tracing::info!(preferred_hotkey = %config.hotkey, "sujad ready");
     tokio::select! {
-        result = ipc.run() => result.map(|()| ExitCode::SUCCESS),
+        result = async { match ipc { Some(server) => server.run().await, None => std::future::pending().await } } => result.map(|()| ExitCode::SUCCESS),
         result = orchestrator.run() => result.map(|()| ExitCode::SUCCESS),
         _ = terminate() => Ok(ExitCode::SUCCESS),
         Some(()) = local_models_changed.recv() => {

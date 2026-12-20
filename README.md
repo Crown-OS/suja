@@ -1,3 +1,9 @@
+## Local voice service
+
+The packaged service starts with microphone access off. Install the speech and language models separately. Set `microphone_consent: true` in `~/.config/crownos/suja.ron` and restart `sujad.service`. Hold the configured key for at least two seconds to send a recording. Stop the service to revoke access immediately, then set the value to false.
+
+Local mode uses llama.cpp through a Unix socket. It has no public control socket, transcript stream, clipboard reader, tools, suggestions or remote fallback. The service suppresses process output and limits sockets to AF_UNIX. The standalone `--legacy` mode restores the previous behavior, including IPC, remote routes and verbose logs. Only use it with trusted clients and configuration. The instructions below for those features apply to legacy mode.
+
 # Suja
 
 Hold-to-talk voice assistant for CrownOS. By default everything runs on the laptop: a 4B language model on the GPU, speech recognition and synthesis on the CPU, tools for the shell, files, notes, media, volume, brightness, timers and the web, and a companion orb in crownbar.

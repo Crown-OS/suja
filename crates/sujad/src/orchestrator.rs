@@ -39,8 +39,8 @@ pub struct Outputs {
 
 pub struct Services {
     pub agent: Arc<Agent>,
-    pub context: Arc<suja_context::Collector>,
-    pub suggester: Arc<Suggester>,
+    pub context: Option<Arc<suja_context::Collector>>,
+    pub suggester: Option<Arc<Suggester>>,
     pub listen: ListenHandle,
     pub tts: TtsHandle,
     pub tts_events: mpsc::UnboundedSender<TtsEvent>,
@@ -198,9 +198,12 @@ impl Orchestrator {
     /// Starts the pills of a press. They show only after a tap, or at once
     /// when `announce` is set for the command line.
     fn start_suggestions(&mut self, announce: bool) {
+        let Some(suggester) = self.services.suggester.clone() else {
+            return;
+        };
         let (job, cancel) = self.overlay.begin(announce);
         tracing::debug!(job, announce, "suggestions started");
-        let suggester = self.services.suggester.clone();
+
         let updates = self.suggestion_sender.clone();
         tokio::spawn(async move {
             let draft = match suggester.prepare().await {
@@ -247,9 +250,9 @@ impl Orchestrator {
 
     fn learn(&self, outcome: &Outcome) {
         tracing::debug!(shown = outcome.shown.len(), chosen = ?outcome.chosen, "suggestion feedback");
-        self.services
-            .suggester
-            .feedback(&outcome.pack, &outcome.shown, outcome.chosen);
+        if let Some(suggester) = &self.services.suggester {
+            suggester.feedback(&outcome.pack, &outcome.shown, outcome.chosen);
+        }
     }
 
     /// Runs the task of a chosen pill as a desktop task. Its result is spoken
@@ -315,7 +318,13 @@ impl Orchestrator {
             }
             HoldAction::Tap => {
                 self.emit(Event::HotkeyTapped(protocol::HotkeyTapped {}));
-                if !self.overlay.is_shown() && self.services.suggester.fullscreen_focused() {
+                if !self.overlay.is_shown()
+                    && self
+                        .services
+                        .suggester
+                        .as_ref()
+                        .is_none_or(|suggester| suggester.fullscreen_focused())
+                {
                     self.overlay.cancel_work();
                     return;
                 }
@@ -477,7 +486,10 @@ impl Orchestrator {
         let context = self.services.context.clone();
         tracing::debug!(%text, audio = audio.is_some(), "voice turn");
         self.spawn_turn(move |agent, cancel, on_event| async move {
-            let screen = context.snapshot().await.render();
+            let screen = match context {
+                Some(collector) => collector.snapshot().await.render(),
+                None => None,
+            };
             tracing::debug!(
                 screen_chars = screen.as_deref().map_or(0, |screen| screen.chars().count()),
                 "screen context"

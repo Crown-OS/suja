@@ -1,5 +1,8 @@
 // Copy to ~/.config/crownos/suja.ron and edit. Every field is optional.
 (
+    // Set to true to enable hold to talk. Restart sujad after a change.
+    microphone_consent: false,
+    // The local service ignores remote routes, experts, tools and log levels.
     // The chord sujad asks the compositor for: tap it for the assistant, hold it to talk.
     // The compositor can give a different chord, and the user can change it in Settings.
     hotkey: "Super",
