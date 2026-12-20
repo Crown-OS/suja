@@ -6,6 +6,8 @@ license.workspace = true
 description = "suja voice assistant command line"
 
 [dependencies]
+context-protocol.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 suja-context = { workspace = true, optional = true }
 suja-proto = { workspace = true }
 suja-suggest = { workspace = true, optional = true }

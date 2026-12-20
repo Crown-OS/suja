@@ -198,3 +198,14 @@ The private SQLite journal in `$XDG_STATE_HOME/crownos/suja-volume` contains
 random IDs, states and expiry times. On the next volume request after a crash,
 Suja reports an unresolved write as unknown. It never retries the write.
 It removes expired completed rows when it opens the journal.
+
+### Inspect terminal history
+
+Run `suja branch-history foot` to list Git status lines that the Foot
+terminal showed yesterday. Replace `foot` with the supported terminal app ID.
+The command needs the visual context service with history enabled and
+Metadata and Text access for the Suja CLI. It does not start recording.
+Each line shows the local observation time, UTC offset and segment ID.
+A terminal can print arbitrary text. These readings cannot prove which
+repository or branch was active. This command does not send results to
+speech, a model or a tool.

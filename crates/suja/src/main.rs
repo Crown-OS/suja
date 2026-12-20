@@ -1,3 +1,4 @@
+mod branches;
 mod cli;
 #[cfg(feature = "local")]
 mod local;

@@ -16,6 +16,8 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show yesterday’s Git status readings for one terminal app ID.
+    BranchHistory { terminal: String },
     #[command(about = "Start, stop or toggle listening")]
     Talk { action: TalkAction },
     #[command(about = "Interrupt the current answer")]
@@ -121,8 +123,12 @@ impl Cli {
             }
             _ => {}
         }
-        let mut client = connect()?;
+        let mut client = match &self.command {
+            Command::BranchHistory { terminal } => return crate::branches::show(terminal).await,
+            _ => connect()?,
+        };
         match self.command {
+            Command::BranchHistory { .. } => Ok(()),
             Command::Talk { action } => match action {
                 TalkAction::Start => notify(&mut client, &protocol::talk_start {}).await,
                 TalkAction::Stop => notify(&mut client, &protocol::talk_stop {}).await,

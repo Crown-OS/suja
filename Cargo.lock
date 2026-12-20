@@ -2936,7 +2936,9 @@ name = "suja"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
+ "context-protocol",
  "crownos-ipc",
  "ron 0.10.1",
  "serde",
