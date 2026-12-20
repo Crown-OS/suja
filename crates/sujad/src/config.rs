@@ -14,6 +14,8 @@ use crate::logging::LogLevel;
 #[serde(default)]
 pub struct Config {
     pub microphone_consent: bool,
+    pub focused_terminal: bool,
+    pub tap_terminal: bool,
     /// The chord sujad asks the compositor for. The user can give the action
     /// a different chord in the settings.
     pub hotkey: Keybind,
@@ -95,6 +97,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             microphone_consent: false,
+            focused_terminal: false,
+            tap_terminal: false,
             hotkey: Keybind::new(Mods::META, None),
             model: None,
             model_file: LlamaConfig::default().model_file,
@@ -234,6 +238,8 @@ mod tests {
         let mut config: Config =
             ron_options().from_str(include_str!("../../../packaging/suja.ron.example"))?;
         assert!(!config.microphone_consent);
+        assert!(!config.focused_terminal);
+        assert!(!config.tap_terminal);
         let Some(model) = config.model.as_mut() else {
             anyhow::bail!("missing example model")
         };

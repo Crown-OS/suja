@@ -6,6 +6,7 @@ license.workspace = true
 description = "suja voice assistant command line"
 
 [dependencies]
+suja-context = { workspace = true, optional = true }
 suja-proto = { workspace = true }
 suja-suggest = { workspace = true, optional = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }
@@ -23,7 +24,7 @@ tracing-subscriber = { workspace = true, optional = true }
 
 [features]
 default = []
-local = ["dep:suja-suggest", "dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:suja-desktop", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
+local = ["dep:suja-context", "dep:suja-suggest", "dep:suja-agent", "dep:suja-router", "dep:suja-tools", "dep:suja-desktop", "dep:tokio-util", "dep:serde", "dep:ron", "dep:tracing-subscriber"]
 
 [lints]
 workspace = true

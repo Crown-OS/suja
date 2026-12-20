@@ -38,6 +38,8 @@ pub struct Outputs {
 }
 
 pub struct Services {
+    pub focused_terminal: bool,
+    pub tap_terminal: bool,
     pub agent: Arc<Agent>,
     pub context: Option<Arc<suja_context::Collector>>,
     pub suggester: Option<Arc<Suggester>>,
@@ -317,6 +319,10 @@ impl Orchestrator {
                 });
             }
             HoldAction::Tap => {
+                if self.services.tap_terminal && self.state == AssistantState::Idle {
+                    self.read_terminal();
+                    return;
+                }
                 self.emit(Event::HotkeyTapped(protocol::HotkeyTapped {}));
                 if !self.overlay.is_shown()
                     && self
@@ -482,7 +488,28 @@ impl Orchestrator {
         }
     }
 
+    fn read_terminal(&mut self) {
+        self.spawn_turn(move |_, cancel, mut emit| async move {
+            let spoken = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Ok(TurnReport::default()),
+                answer = suja_context::focused::answer() => answer,
+            };
+            emit(TurnEvent::Text(spoken));
+            emit(TurnEvent::Finished(suja_model::FinishReason::EndOfTurn));
+            Ok(TurnReport::default())
+        });
+    }
+
     fn run_turn(&mut self, text: String, audio: Option<AudioInput>) {
+        if self.services.context.is_none() && suja_context::focused::requested(&text) {
+            if self.services.focused_terminal {
+                self.read_terminal();
+            } else {
+                self.say("Focused terminal access is off.".into());
+            }
+            return;
+        }
         let context = self.services.context.clone();
         tracing::debug!(%text, audio = audio.is_some(), "voice turn");
         self.spawn_turn(move |agent, cancel, on_event| async move {

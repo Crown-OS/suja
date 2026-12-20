@@ -6,6 +6,7 @@ license.workspace = true
 description = "Text-only screen context for suja: focused window, clipboard and primary selection"
 
 [dependencies]
+context-protocol = { workspace = true }
 crownos-protocols = { workspace = true }
 crownos-clipboard = { workspace = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }

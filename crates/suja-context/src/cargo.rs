@@ -1,7 +1,18 @@
-//! Select untrusted evidence from synthetic shell transcripts with a dollar prompt.
+//! Select untrusted evidence from shell transcripts with a dollar prompt.
 //! Never infer that a command actually ran from a printed line.
 
-pub(super) fn summary(lines: &[String]) -> Option<String> {
+pub fn summary(lines: &[String]) -> Option<String> {
+    let (command, action, number, text) = evidence(lines)?;
+    Some(format!("{command}: $ cargo {action}\n{number}: {text}"))
+}
+
+pub(crate) fn spoken(lines: &[String]) -> Option<String> {
+    let (_, _, number, text) = evidence(lines)?;
+    let diagnostic = text.strip_prefix("error: ")?.replace('`', "");
+    Some(format!("Terminal line {number} says {diagnostic}."))
+}
+
+fn evidence(lines: &[String]) -> Option<(usize, &str, usize, String)> {
     let mut failure = None;
     let mut invocation = None;
     for (index, line) in lines.iter().enumerate() {
@@ -15,7 +26,12 @@ pub(super) fn summary(lines: &[String]) -> Option<String> {
                 (
                     Some("cargo"),
                     Some(action @ ("build" | "test" | "check" | "clippy" | "run" | "bench")),
-                ) => Some((index + 1, action)),
+                ) if command
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " -_./:=".contains(c)) =>
+                {
+                    Some((index + 1, action))
+                }
                 _ => None,
             };
             failure = None;
@@ -33,9 +49,7 @@ pub(super) fn summary(lines: &[String]) -> Option<String> {
             }
         }
     }
-    failure.map(|(command_line, action, number, text)| {
-        format!("{command_line}: $ cargo {action}\n{number}: {text}")
-    })
+    failure
 }
 
 fn diagnostic(line: &str) -> Option<String> {
@@ -44,9 +58,10 @@ fn diagnostic(line: &str) -> Option<String> {
         .or_else(|| line.strip_prefix("error: failed to run custom build command for `"))?;
     let (package, _) = rest.split_once('`')?;
     let name = package.split_whitespace().next()?;
-    if !name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    if name.len() > 64
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
     {
         return None;
     }

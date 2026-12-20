@@ -141,6 +141,8 @@ async fn main() -> Result<ExitCode> {
             context_tokens,
         },
         Services {
+            focused_terminal: local_only && config.focused_terminal,
+            tap_terminal: local_only && config.focused_terminal && config.tap_terminal,
             agent,
             context,
             suggester,

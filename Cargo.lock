@@ -2872,6 +2872,7 @@ dependencies = [
  "ron 0.10.1",
  "serde",
  "suja-agent",
+ "suja-context",
  "suja-desktop",
  "suja-proto",
  "suja-router",
@@ -2900,6 +2901,7 @@ dependencies = [
 name = "suja-context"
 version = "0.1.0"
 dependencies = [
+ "context-protocol",
  "crownos-clipboard",
  "crownos-ipc",
  "crownos-protocols",

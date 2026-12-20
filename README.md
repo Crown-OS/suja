@@ -162,3 +162,18 @@ The local model needs `llama-server` on the `PATH`. A live test runs the backend
 ```sh
 SUJA_LIVE_MODEL=/path/to/model.gguf cargo test -p suja-model-llama --test live_server -- --ignored
 ```
+
+### Ask about a Cargo failure
+
+Use a matching version of the visual context engine that supports `focused_v1`.
+With the user's consent, start `crown-contextd --on-demand`. Grant the Suja
+daemon Metadata and Text access. Keep the secrets vault available. Set
+`focused_terminal: true` in the voice configuration and restart the daemon.
+Hold the key and say “What failed here?” To request the same spoken answer
+with a tap, also set `tap_terminal: true`. Both options default to false.
+
+Suja looks for one Cargo failure after a dollar prompt in the focused terminal.
+It speaks the line number in the accessibility result and the package diagnostic.
+It cannot verify that a displayed command ran. It does not put the terminal
+text into chat history or a model prompt. On a timeout, denial or ambiguous
+result it reports the limitation. A tap does nothing during an active turn.

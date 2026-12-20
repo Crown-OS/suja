@@ -1,4 +1,4 @@
-mod cargo;
+use suja_context::cargo;
 
 use std::collections::HashSet;
 use std::path::Path;
