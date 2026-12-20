@@ -38,6 +38,7 @@ pub struct Outputs {
 }
 
 pub struct Services {
+    pub volume: Option<(String, Arc<tokio::sync::Mutex<suja_volume::Executor>>)>,
     pub focused_terminal: bool,
     pub tap_terminal: bool,
     pub agent: Arc<Agent>,
@@ -502,6 +503,28 @@ impl Orchestrator {
     }
 
     fn run_turn(&mut self, text: String, audio: Option<AudioInput>) {
+        if self.services.context.is_none()
+            && let Some(intent) = suja_volume::intent(&text)
+        {
+            let Some((grant, executor)) = self.services.volume.clone() else {
+                self.say("Volume changes are off.".into());
+                return;
+            };
+            if intent == suja_volume::Intent::Unsupported {
+                self.say("Say set volume to a number from zero to one hundred percent.".into());
+                return;
+            }
+            self.spawn_turn(move |_, cancel, mut emit| async move {
+                let reply = match executor.try_lock() {
+                    Ok(mut controller) => controller.run(&grant, intent, cancel).await,
+                    Err(_) => "A volume change is already in progress.".into(),
+                };
+                emit(TurnEvent::Text(reply));
+                emit(TurnEvent::Finished(suja_model::FinishReason::EndOfTurn));
+                Ok(TurnReport::default())
+            });
+            return;
+        }
         if self.services.context.is_none() && suja_context::focused::requested(&text) {
             if self.services.focused_terminal {
                 self.read_terminal();

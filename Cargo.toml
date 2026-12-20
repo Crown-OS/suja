@@ -11,6 +11,7 @@ members = [
   "crates/suja-model-cli",
   "crates/suja-router",
   "crates/suja-tools",
+  "crates/suja-volume",
   "crates/suja-desktop",
   "crates/suja-agent",
   "crates/suja-context",
@@ -43,6 +44,7 @@ suja-model-cli = { path = "crates/suja-model-cli" }
 suja-router = { path = "crates/suja-router" }
 suja-model-llama = { path = "crates/suja-model-llama" }
 suja-tools = { path = "crates/suja-tools" }
+suja-volume = { path = "crates/suja-volume" }
 suja-desktop = { path = "crates/suja-desktop" }
 suja-agent = { path = "crates/suja-agent" }
 suja-context = { path = "crates/suja-context" }

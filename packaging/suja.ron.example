@@ -5,6 +5,8 @@
     // Allow a fresh read for "What failed here?" only. Tap is a separate opt-in.
     focused_terminal: false,
     tap_terminal: false,
+    // Optionally allow one local output by exact name. A dialog confirms each write.
+    // volume_sink: "alsa_output.example",
     // The local service ignores remote routes, experts, tools and log levels.
     // The chord sujad asks the compositor for: tap it for the assistant, hold it to talk.
     // The compositor can give a different chord, and the user can change it in Settings.

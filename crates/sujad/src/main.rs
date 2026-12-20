@@ -141,6 +141,10 @@ async fn main() -> Result<ExitCode> {
             context_tokens,
         },
         Services {
+            volume: config
+                .volume_sink
+                .filter(|_| local_only)
+                .map(|name| (name, Arc::default())),
             focused_terminal: local_only && config.focused_terminal,
             tap_terminal: local_only && config.focused_terminal && config.tap_terminal,
             agent,

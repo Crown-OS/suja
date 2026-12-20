@@ -16,6 +16,7 @@ pub struct Config {
     pub microphone_consent: bool,
     pub focused_terminal: bool,
     pub tap_terminal: bool,
+    pub volume_sink: Option<String>,
     /// The chord sujad asks the compositor for. The user can give the action
     /// a different chord in the settings.
     pub hotkey: Keybind,
@@ -99,6 +100,7 @@ impl Default for Config {
             microphone_consent: false,
             focused_terminal: false,
             tap_terminal: false,
+            volume_sink: None,
             hotkey: Keybind::new(Mods::META, None),
             model: None,
             model_file: LlamaConfig::default().model_file,

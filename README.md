@@ -177,3 +177,24 @@ It speaks the line number in the accessibility result and the package diagnostic
 It cannot verify that a displayed command ran. It does not put the terminal
 text into chat history or a model prompt. On a timeout, denial or ambiguous
 result it reports the limitation. A tap does nothing during an active turn.
+
+### Optional absolute output volume
+
+The local profile leaves writes off by default. To allow a single output,
+set `volume_sink` in `suja.ron` to its exact name from `pactl get-default-sink`.
+This requires PipeWire Pulse, pactl and Zenity. Say “Set volume to 40 percent”.
+The transcript must contain digits. Review the device name, serial and levels in
+the dialog. Cancel is the default. A spoken confirmation cannot approve a change.
+Muted devices, levels above 100 percent and unbalanced channels are unsupported.
+
+Suja rechecks the output before dispatch and reads the level back after the
+write. The Pulse interface cannot make the last identity check and the change
+atomic. Keep this feature off where another process can replace the audio
+server or inject input into the dialog. Say “Undo volume change” in the same
+session and approve again to restore the previous level. Any device or level
+change blocks undo.
+
+The private SQLite journal in `$XDG_STATE_HOME/crownos/suja-volume` contains
+random IDs, states and expiry times. On the next volume request after a crash,
+Suja reports an unresolved write as unknown. It never retries the write.
+It removes expired completed rows when it opens the journal.
