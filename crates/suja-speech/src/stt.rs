@@ -12,6 +12,8 @@ pub struct RecognizerOptions {
     /// Runs the model on the NVIDIA GPU when CUDA starts (package onnxruntime-cuda), else
     /// on the CPU. Off by default: the GPU memory stays for the language model.
     pub prefer_gpu: bool,
+    /// Permit a model hub download when the local export is absent.
+    pub allow_download: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +30,11 @@ impl Recognizer {
     pub fn load(options: &RecognizerOptions) -> Result<Self, SpeechError> {
         onnx_runtime::environment()?;
         Ok(Self {
-            inner: StreamingRecognizer::load(options.prefer_gpu)?,
+            inner: if options.allow_download {
+                StreamingRecognizer::load(options.prefer_gpu)?
+            } else {
+                StreamingRecognizer::load_local(options.prefer_gpu)?
+            },
         })
     }
 

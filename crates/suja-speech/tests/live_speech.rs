@@ -340,3 +340,36 @@ fn incremental_decode_checks_cancellation_before_the_first_chunk() -> Result<()>
 
 #[path = "live_speech/turns.rs"]
 mod turns;
+
+#[test]
+#[ignore = "reference PCM and an installed Nemotron model"]
+fn offline_frame_latency() -> Result<()> {
+    use std::time::Instant;
+    let (clip, reference) = reference_clip()?;
+    let loading = Instant::now();
+    let mut recognizer = Recognizer::load(&RecognizerOptions::default())?;
+    let loaded = loading.elapsed();
+    let mut transcript = recognizer.transcription();
+    let mut latency = Vec::new();
+    let start = Instant::now();
+    for frame in clip.chunks(320) {
+        let before = Instant::now();
+        transcript.feed(frame)?;
+        latency.push(before.elapsed());
+    }
+    let text = transcript.finish()?;
+    let ratio = start.elapsed().as_secs_f64() * f64::from(SPEECH_SAMPLE_RATE) / clip.len() as f64;
+    let wer = word_error_rate(&text, &reference);
+    latency.sort_unstable();
+    let percentile = |n| latency.get(latency.len() * n / 100);
+    let status = std::fs::read_to_string("/proc/self/status")?;
+    let peak = status.lines().find(|line| line.starts_with("VmHWM:"));
+    eprintln!(
+        "load {loaded:?} RTF {ratio:.3} WER {wer:.3} p50 {:?} p95 {:?} p99 {:?} peak {peak:?}",
+        percentile(50usize),
+        percentile(95usize),
+        percentile(99usize)
+    );
+    assert!(wer <= 0.08);
+    Ok(())
+}

@@ -94,6 +94,7 @@ async fn main() -> Result<ExitCode> {
     tracing::info!("loading speech recognizer");
     let recognizer = RecognizerOptions {
         prefer_gpu: config.stt_gpu,
+        allow_download: !local_only,
     };
     let listen = audio::capture::spawn(&recognizer, speech_tx, base_model.accepts_audio())
         .context("speech recognizer")?;
