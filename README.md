@@ -62,6 +62,22 @@ base: OpenAiCompatible(
 
 Audio input is off by default and requires a numeric loopback address such as `127.0.0.1` or `[::1]`. Suja keeps the recording in memory for the current turn. Experts and later turns get the text history. Suja uses the transcript alone for recordings over 30 seconds or if the server rejects the audio request. A recording with an empty transcript ends without a model request.
 
+## Change the base model
+
+Open **Settings > Local AI > Suja** and select a **Base model provider**.
+Suja restarts when you change the provider or model. Finish your current turn first.
+
+- **Suja default** uses the local assistant model when local AI is on. When it is off,
+  Suja uses the base model in `suja.ron`.
+- **Codex** lists the models in the Codex CLI cache.
+- **Claude Code** offers model aliases. You can also select **Custom** and enter a full model ID.
+
+Both CLIs support **Custom** and **CLI default**. Sign in to the selected CLI first.
+Suja saves each model choice separately in `inference.ron`. The CLI receives the text
+transcript and any desktop context in the request. It can send them to its provider.
+The CLI uses its own read-only tools. Switch back to **Suja default** for desktop actions.
+Run `suja status` to check the active model.
+
 ## Models and handoff
 
 A fast **base** model talks to you. **Experts** are stronger models. When a request needs careful
@@ -116,9 +132,15 @@ Your own browser windows keep your profile and logins. Chrome must start with
 Suja can read web pages but cannot click on them. Chrome does not take typed text from Suja: to
 fill a web form, type it yourself or use the agent browser.
 
-When you choose a suggestion pill, its task goes to `desktop_task` the same way, and Suja speaks
-the result. A question from the task waits for a spoken yes. Until milestone S4 of
-`docs/suggestions-plan.md` adds the SDK executors, pill tasks run on this desktop agent.
+Suja can plan a task and read a window without opening an agent workspace.
+It starts the workspace task when it needs to interact with a control or open the
+agent browser. Suja speaks the result and waits for a spoken yes if it needs approval.
+
+Codex and Claude Code use their own read-only tools. When the selected CLI is also
+the desktop executor, Suja sends a review or explanation request directly to it
+with the app ID and permitted window title. The CLI may need you to supply the
+text if it cannot read the page or terminal. To use desktop controls, select
+**Suja default** or set `desktop.executor` to an expert that supports Suja tools.
 
 The `desktop` section of `suja.ron` turns the tasks off, picks the expert that drives them and
 the vision model, and sets the limits.
@@ -142,6 +164,19 @@ The hotkey is `Super` by default. sujad asks crownpositor for it through `crowno
 - Press another key or a mouse button while you hold it: the recording is dropped, and the other chord works as usual.
 
 `suja talk toggle` works without the hotkey.
+
+### Suggestions and window access
+
+If Suja shows **Request window access**, select it to ask CrownOS for permission.
+Choose **Window list** for app suggestions or **Window list and titles** to let Suja
+recognize a pull request or an environment file. Tap Super again after you allow access.
+CrownOS can delay a new prompt for 10 minutes after a refusal. You can review saved
+permissions in **Settings > Privacy > App Access**.
+
+Without the visual context engine, Suja uses the focused window. If no title rule
+matches, it can offer to summarize a browser page or explain a file or terminal output.
+Suja skips these options in sensitive windows. The selected model can receive the
+window title during a voice or text request.
 
 ## Checks
 

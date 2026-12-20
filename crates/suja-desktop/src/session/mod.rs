@@ -24,6 +24,7 @@ pub struct DesktopSession {
     client: Arc<ComputerUse>,
     vision: Option<Arc<Vision>>,
     apps: Option<Vec<DesktopApp>>,
+    pending_title: Option<String>,
     /// The window that a step without a `window` argument uses.
     current: Option<String>,
     views: HashMap<String, Snapshot>,
@@ -38,11 +39,12 @@ pub struct DesktopSession {
 pub type Fatal = DesktopError;
 
 impl DesktopSession {
-    pub fn new(client: Arc<ComputerUse>, vision: Option<Arc<Vision>>) -> Self {
+    pub fn new(client: Arc<ComputerUse>, vision: Option<Arc<Vision>>, title: String) -> Self {
         Self {
             client,
             vision,
             apps: None,
+            pending_title: Some(title),
             current: None,
             views: HashMap::new(),
             known_windows: HashSet::new(),
@@ -51,13 +53,23 @@ impl DesktopSession {
         }
     }
 
-    pub fn client(&self) -> &ComputerUse {
-        &self.client
+    /// The daemon creates a workspace at begin_task. Planning and reading need none.
+    async fn begin_action(&mut self) -> Result<(), DesktopError> {
+        if let Some(title) = self.pending_title.take()
+            && let Err(error) = self.client.begin_task(&title).await
+        {
+            self.pending_title = Some(title);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Ends the task with the daemon. The user's windows that went to the agent workspace come
     /// back to the user's screen, so that the user sees the result.
     pub async fn end(&mut self) {
+        if self.pending_title.is_some() {
+            return;
+        }
         for window in self.moved_windows.drain(..) {
             if let Err(error) = self.client.make_visible(&window).await {
                 tracing::warn!(%error, window, "cannot bring the window back to the user's screen");

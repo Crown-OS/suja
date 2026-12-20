@@ -47,7 +47,7 @@ async fn main() -> Result<ExitCode> {
     let base_model = models.base.clone();
     let mut registry = Registry::with_defaults(&config.tool_settings());
     let (desktop_tx, desktop) = mpsc::unbounded_channel();
-    desktop::register(
+    let suggestion_mode = desktop::register(
         &mut registry,
         &config,
         &models.base,
@@ -83,7 +83,7 @@ async fn main() -> Result<ExitCode> {
     let context_tokens = Arc::new(AtomicU32::new(0));
     let context = Arc::new(suja_context::Collector::start(Duration::from_millis(200)));
     let suggester = Arc::new(Suggester::new(
-        config.suggestions.model_order.then_some(base_model),
+        (config.suggestions.model_order && base_model.accepts_tools()).then_some(base_model),
         context.clone(),
     ));
     let ipc = IpcServer::bind(
@@ -113,6 +113,7 @@ async fn main() -> Result<ExitCode> {
             agent,
             context,
             suggester,
+            suggestion_mode,
             listen,
             tts,
             tts_events: tts_events_tx,
@@ -125,7 +126,7 @@ async fn main() -> Result<ExitCode> {
         result = orchestrator.run() => result.map(|()| ExitCode::SUCCESS),
         _ = terminate() => Ok(ExitCode::SUCCESS),
         Some(()) = local_models_changed.recv() => {
-            tracing::info!("the local model settings changed, restarting");
+            tracing::info!("the model settings changed, restarting");
             Ok(ExitCode::from(local_models::RESTART_EXIT_STATUS))
         }
     }

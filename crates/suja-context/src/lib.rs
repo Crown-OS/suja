@@ -65,6 +65,17 @@ impl Collector {
         self.focus.as_ref().and_then(FocusWatcher::current)
     }
 
+    pub fn window_access_revoked(&self) -> bool {
+        self.focus.as_ref().is_some_and(FocusWatcher::revoked)
+    }
+
+    pub fn request_window_access(&self) -> Result<(), ContextError> {
+        if let Some(watcher) = &self.focus {
+            watcher.request_access()?;
+        }
+        Ok(())
+    }
+
     pub async fn snapshot(&self) -> ScreenContext {
         let focused = self.focused();
         let (selection, clipboard_preview) = tokio::join!(

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crownos_protocols::context::v1::client::crownos_context_manager_v1::{
-    self, CrownosContextManagerV1,
+    self, CrownosContextManagerV1, Scope,
 };
 use crownos_protocols::context::v1::client::crownos_context_window_v1::{
     self, CrownosContextWindowV1,
@@ -61,15 +61,24 @@ impl PendingWindow {
 struct Windows {
     open: HashMap<ObjectId, FocusedWindow>,
     focused: Option<ObjectId>,
+    titles_allowed: bool,
+    revoked: bool,
 }
 
 impl Windows {
     fn focused_window(&self) -> Option<FocusedWindow> {
-        self.focused
-            .as_ref()
-            .and_then(|id| self.open.get(id))
-            .cloned()
+        let mut window = self.open.get(self.focused.as_ref()?)?.clone();
+        if !self.titles_allowed || window.sensitive {
+            window.title.clear();
+        }
+        Some(window)
     }
+}
+
+#[derive(Default)]
+struct Snapshot {
+    focused: Option<FocusedWindow>,
+    revoked: bool,
 }
 
 /// Follows the focused window through `crownos_context_v1`. The compositor
@@ -77,11 +86,19 @@ impl Windows {
 /// the title stays empty.
 #[derive(Clone)]
 pub struct FocusWatcher {
-    focused: Arc<Mutex<Option<FocusedWindow>>>,
+    snapshot: Arc<Mutex<Snapshot>>,
 }
 
 impl FocusWatcher {
     pub fn start() -> Result<Self, ContextError> {
+        let watcher = Self {
+            snapshot: Arc::default(),
+        };
+        watcher.connect()?;
+        Ok(watcher)
+    }
+
+    fn connect(&self) -> Result<(), ContextError> {
         let connection =
             Connection::connect_to_env().map_err(|e| ContextError::Wayland(e.to_string()))?;
         let (globals, mut queue) = registry_queue_init::<Windows>(&connection)
@@ -98,28 +115,47 @@ impl FocusWatcher {
         connection
             .flush()
             .map_err(|e| ContextError::Wayland(e.to_string()))?;
-        let focused = Arc::new(Mutex::new(None));
-        let shared = focused.clone();
+        let shared = self.snapshot.clone();
         thread::Builder::new()
             .name("suja-focus".into())
             .spawn(move || {
                 let mut windows = Windows::default();
                 loop {
-                    if queue.blocking_dispatch(&mut windows).is_err() {
+                    let closed = queue.blocking_dispatch(&mut windows).is_err();
+                    if closed {
                         tracing::info!("focus watcher: compositor connection closed");
-                        return;
+                        windows = Windows::default();
                     }
                     if let Ok(mut snapshot) = shared.lock() {
-                        *snapshot = windows.focused_window();
+                        snapshot.focused = windows.focused_window();
+                        snapshot.revoked = windows.revoked;
+                    }
+                    if closed || windows.revoked {
+                        return;
                     }
                 }
             })
             .map_err(|e| ContextError::Wayland(e.to_string()))?;
-        Ok(Self { focused })
+        Ok(())
     }
 
     pub fn current(&self) -> Option<FocusedWindow> {
-        self.focused.lock().ok()?.clone()
+        self.snapshot.lock().ok()?.focused.clone()
+    }
+
+    pub fn revoked(&self) -> bool {
+        self.snapshot.lock().is_ok_and(|snapshot| snapshot.revoked)
+    }
+
+    /// A revoked manager is inert. Bind a new one only on an explicit request.
+    pub fn request_access(&self) -> Result<(), ContextError> {
+        if let Ok(mut snapshot) = self.snapshot.lock()
+            && snapshot.revoked
+        {
+            self.connect()?;
+            snapshot.revoked = false;
+        }
+        Ok(())
     }
 }
 
@@ -146,10 +182,16 @@ impl Dispatch<CrownosContextManagerV1, ()> for Windows {
     ) {
         use crownos_context_manager_v1::Event;
         match event {
+            Event::Scope { scope } => {
+                windows.titles_allowed = bits(scope) & Scope::Text.bits() != 0
+            }
             Event::Focus { window, .. } => windows.focused = window.map(|window| window.id()),
             Event::Revoked { .. } => {
-                tracing::info!("focus watcher: the user withdrew suja's context grant");
-                *windows = Windows::default();
+                tracing::info!("Suja does not have window access");
+                *windows = Windows {
+                    revoked: true,
+                    ..Windows::default()
+                };
             }
             _ => {}
         }
@@ -188,5 +230,31 @@ impl Dispatch<CrownosContextWindowV1, PendingWindow> for Windows {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn losing_title_access_hides_the_previous_title() {
+        let id = ObjectId::null();
+        let window = FocusedWindow {
+            app_id: "firefox".into(),
+            title: "Pull Request #12".into(),
+            ..FocusedWindow::default()
+        };
+        let mut windows = Windows {
+            open: HashMap::from([(id.clone(), window.clone())]),
+            focused: Some(id),
+            titles_allowed: true,
+            ..Windows::default()
+        };
+        assert_eq!(windows.focused_window(), Some(window));
+        windows.titles_allowed = false;
+        let current = windows.focused_window().unwrap_or_default();
+        assert_eq!(current.app_id, "firefox");
+        assert!(current.title.is_empty());
     }
 }

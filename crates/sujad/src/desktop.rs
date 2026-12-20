@@ -13,16 +13,23 @@ use crate::config::Config;
 /// The name that the agent workspace, its cursor and the audit log show.
 const AGENT_NAME: &str = "Suja";
 
-/// Adds `desktop_task` to the registry, unless desktop tasks are off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestionMode {
+    Desktop,
+    ReadOnly,
+    Disabled,
+}
+
+/// Register desktop controls only when the executor can use them.
 pub fn register(
     registry: &mut Registry,
     config: &Config,
     base: &Arc<dyn ChatModel>,
     experts: &[Expert],
     progress: mpsc::UnboundedSender<Progress>,
-) {
+) -> SuggestionMode {
     if !config.desktop.enabled {
-        return;
+        return SuggestionMode::Disabled;
     }
     let executor = match &config.desktop.executor {
         None => base.clone(),
@@ -34,6 +41,14 @@ pub fn register(
             }
         },
     };
+    if !executor.accepts_tools() {
+        tracing::info!("The desktop executor cannot call Suja tools");
+        return if base.accepts_tools() {
+            SuggestionMode::Disabled
+        } else {
+            SuggestionMode::ReadOnly
+        };
+    }
     let vision =
         config
             .vision()
@@ -60,4 +75,41 @@ pub fn register(
         Some(progress),
     );
     registry.register(DesktopTaskTool::new(Arc::new(agent)));
+    SuggestionMode::Desktop
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use suja_router::{BackendConfig, ModelConfig, load_models};
+
+    #[tokio::test]
+    async fn cli_providers_do_not_register_desktop_control() -> anyhow::Result<()> {
+        for base in [
+            BackendConfig::Codex(Default::default()),
+            BackendConfig::ClaudeCode(Default::default()),
+        ] {
+            let models = load_models(&ModelConfig {
+                base,
+                ..ModelConfig::default()
+            })
+            .await?;
+            let mut registry = Registry::default();
+            let (progress, _) = mpsc::unbounded_channel();
+            let mode = register(
+                &mut registry,
+                &Config::default(),
+                &models.base,
+                &[],
+                progress,
+            );
+            assert_eq!(mode, SuggestionMode::ReadOnly);
+            assert!(
+                !registry
+                    .names()
+                    .any(|name| name == suja_desktop::DESKTOP_TASK_TOOL)
+            );
+        }
+        Ok(())
+    }
 }

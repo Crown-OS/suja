@@ -149,6 +149,11 @@ impl ComputerUse {
             .await
     }
 
+    /// The daemon refuses reads on a stopped connection until another begin_task.
+    pub(crate) async fn disconnect_after_stop(&self) {
+        self.client.lock().await.take();
+    }
+
     pub async fn list_windows(&self) -> Result<Vec<WindowInfo>, DesktopError> {
         self.request::<proto::list_windows>(&proto::list_windows {}, &[])
             .await

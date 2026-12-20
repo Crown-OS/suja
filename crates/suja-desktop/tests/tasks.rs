@@ -240,7 +240,9 @@ async fn a_delete_waits_for_the_users_yes_and_then_runs() {
         "{asked:?}"
     );
     assert!(
-        state.lock().map(|s| s.acts.is_empty()).unwrap_or(false),
+        state
+            .lock()
+            .is_ok_and(|s| s.acts.is_empty() && s.tasks.is_empty()),
         "nothing runs before the yes"
     );
     let confirmed = tool
@@ -291,15 +293,30 @@ async fn a_stop_on_the_workspace_ends_the_task() {
             .act_answers
             .push_back(ActOutcome::Stopped(STOPPED_MESSAGE.into()));
     }
-    let model = ScriptedModel::new(vec![("click", json!({"target": "Wallpaper"})), done(true)]);
+    let model = ScriptedModel::new(vec![
+        ("click", json!({"target": "Wallpaper"})),
+        ("read_window", json!({})),
+        done(true),
+    ]);
+    let desktop = agent(model, &dir);
     let report = finished(
-        agent(model, &dir)
+        desktop
             .start("change the wallpaper", CancellationToken::new())
             .await,
     );
     assert_eq!(report.status, TaskStatus::Stopped);
     assert!(report.actions.is_empty());
-    assert_eq!(state.lock().map(|s| s.ended).unwrap_or(0), 1);
+    let next = finished(
+        desktop
+            .start("read Settings", CancellationToken::new())
+            .await,
+    );
+    assert_eq!(next.status, TaskStatus::Completed);
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.connections == 2 && s.tasks.len() == 1 && s.ended == 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -324,7 +341,7 @@ async fn a_takeover_holds_the_step_until_the_user_gives_it_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cancelling_the_turn_ends_the_task() {
+async fn cancelling_after_a_read_does_not_create_a_workspace() {
     let (dir, state) = fake_daemon();
     let model = ScriptedModel::new(vec![("read_window", json!({}))]);
     let cancel = CancellationToken::new();
@@ -339,7 +356,37 @@ async fn cancelling_the_turn_ends_the_task() {
             .await,
     );
     assert_eq!(report.status, TaskStatus::Cancelled);
-    assert_eq!(state.lock().map(|s| s.ended).unwrap_or(0), 1);
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.tasks.is_empty() && s.ended == 0)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_after_a_click_ends_the_workspace_task() {
+    let (dir, state) = fake_daemon();
+    let model = ScriptedModel::new(vec![("click", json!({"target": "Wallpaper"}))]);
+    let cancel = CancellationToken::new();
+    let desktop = agent(model, &dir);
+    let run = desktop.start("change the wallpaper", cancel.clone());
+    let stop_after_click = async {
+        while !state.lock().is_ok_and(|s| !s.acts.is_empty()) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+    };
+    let (end, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(run, stop_after_click)
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the click did not finish"));
+    assert_eq!(finished(end).status, TaskStatus::Cancelled);
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.tasks.len() == 1 && s.ended == 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -522,7 +569,7 @@ async fn typing_that_does_not_show_up_is_not_reported_as_typed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_in_text_goes_to_the_check_with_what_was_read() {
-    let (dir, _state) = fake_daemon();
+    let (dir, state) = fake_daemon();
     let answer = "Settings shows Wallpaper and Delete wallpaper.";
     let model = ScriptedModel::new(vec![
         ("read_window", json!({"window": "Settings"})),
@@ -538,6 +585,11 @@ async fn an_answer_in_text_goes_to_the_check_with_what_was_read() {
     );
     assert_eq!(report.status, TaskStatus::Completed, "{report:?}");
     assert_eq!(report.summary, answer);
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.snapshots > 0 && s.tasks.is_empty() && s.ended == 0)
+    );
     let check = model
         .requests()
         .into_iter()
