@@ -390,3 +390,39 @@ async fn a_question_from_a_chosen_call_waits_for_a_spoken_yes() {
     let second = turn(&agent, "yes").await;
     assert!(second.contains(&TurnEvent::Text("Sent it.".into())));
 }
+
+#[tokio::test]
+async fn context_probe_proposes_without_running_or_reusing_evidence()
+-> Result<(), suja_agent::AgentError> {
+    let call = chosen("echo");
+    let model = ScriptedModel::with_replies(vec![
+        vec![
+            ModelEvent::ToolCall(call.clone()),
+            finished(FinishReason::ToolCall),
+        ],
+        vec![
+            ModelEvent::Text("UNKNOWN".into()),
+            finished(FinishReason::EndOfTurn),
+        ],
+    ]);
+    let mut tools = Registry::default();
+    tools.register(Echo);
+    let agent = Agent::new(model.clone(), Vec::new(), Arc::new(tools));
+    let question = "What failed here?";
+    let report = agent
+        .first_action_with_context(question, Some("1: run echo"), CancellationToken::new())
+        .await?;
+    assert!(!report.completed());
+    assert_eq!(report.tool_calls, [call]);
+    assert_eq!(model.requests().len(), 1);
+    let next = agent
+        .first_action_with_context(question, None, CancellationToken::new())
+        .await?;
+    assert!(next.completed());
+    assert_eq!(next.spoken, "UNKNOWN");
+    let requests = model.requests();
+    assert!(matches!(requests.as_slice(), [first, second]
+        if matches!(first.transcript.as_slice(), [Entry::User(text)] if text.contains("1: run echo"))
+        && matches!(second.transcript.as_slice(), [Entry::User(text)] if !text.contains("1: run echo"))));
+    Ok(())
+}

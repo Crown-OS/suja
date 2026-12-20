@@ -41,6 +41,12 @@ pub struct TurnReport {
     pub finish: Option<FinishReason>,
 }
 
+impl TurnReport {
+    pub fn completed(&self) -> bool {
+        self.finish == Some(FinishReason::EndOfTurn)
+    }
+}
+
 #[derive(Clone)]
 struct Prompt {
     system: Arc<str>,
@@ -140,12 +146,19 @@ impl Agent {
         user_text: &str,
         cancel: CancellationToken,
     ) -> Result<TurnReport, AgentError> {
-        let mut conversation = self.conversation.lock().await;
-        conversation.clear();
-        let prefix = user_turn_prefix(chrono::Local::now(), None);
-        conversation
-            .transcript
-            .push(Entry::User(format!("{prefix}{user_text}")));
+        self.first_action_with_context(user_text, None, cancel)
+            .await
+    }
+
+    /// Evaluate one isolated request. Report proposed tools without dispatching them.
+    pub async fn first_action_with_context(
+        &self,
+        user_text: &str,
+        screen_context: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<TurnReport, AgentError> {
+        let prefix = user_turn_prefix(chrono::Local::now(), screen_context);
+        let transcript = [Entry::User(format!("{prefix}{user_text}"))];
         let mut report = TurnReport::default();
         let mut context = TurnContext {
             cancel: &cancel,
@@ -153,10 +166,7 @@ impl Agent {
             on_event: &mut |_| {},
             audio: None,
         };
-        let (_, finish) = self
-            .generate(Role::Base, &conversation.transcript, &mut context)
-            .await?;
-        conversation.clear();
+        let (_, finish) = self.generate(Role::Base, &transcript, &mut context).await?;
         report.finish = Some(finish);
         Ok(report)
     }

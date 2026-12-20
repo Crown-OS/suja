@@ -59,6 +59,16 @@ enum Command {
         cases: std::path::PathBuf,
     },
     #[cfg(feature = "local")]
+    #[command(about = "Score grounded answers on synthetic terminal scenes without running tools")]
+    EvalContext {
+        #[arg(long)]
+        cpu: bool,
+        /// Send all eligible lines instead of selecting a Cargo summary.
+        #[arg(long)]
+        raw: bool,
+        cases: std::path::PathBuf,
+    },
+    #[cfg(feature = "local")]
     #[command(about = "Score the suggestion pills with the local model on a RON case file")]
     EvalSuggestions {
         /// A GGUF file for the base model.
@@ -97,6 +107,9 @@ impl Cli {
             } => {
                 let agent = crate::local::load_agent(model.as_deref(), models.as_deref()).await?;
                 return crate::local::eval(&agent, cases).await;
+            }
+            Command::EvalContext { cpu, raw, cases } => {
+                return crate::local::eval_context(cases, *cpu, *raw).await;
             }
             Command::EvalSuggestions {
                 model,
@@ -140,7 +153,10 @@ impl Cli {
             }
             Command::Dismiss => notify(&mut client, &protocol::dismiss {}).await,
             #[cfg(feature = "local")]
-            Command::Chat { .. } | Command::Eval { .. } | Command::EvalSuggestions { .. } => Ok(()),
+            Command::Chat { .. }
+            | Command::Eval { .. }
+            | Command::EvalContext { .. }
+            | Command::EvalSuggestions { .. } => Ok(()),
         }
     }
 }
