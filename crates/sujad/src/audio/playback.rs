@@ -1,6 +1,6 @@
 use std::io::Cursor;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -17,10 +17,11 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 const STREAM_NAME: &str = "suja";
 const SAMPLE_BYTES: usize = size_of::<f32>();
-const RING_SECONDS: usize = 4;
+const RING_MILLIS: usize = 1600;
+type Sample = (u64, f32);
 
 pub struct Player {
-    producer: Producer<f32>,
+    producer: Producer<Sample>,
     shared: Arc<Shared>,
     commands: pw::channel::Sender<StreamCommand>,
     thread: Option<JoinHandle<()>>,
@@ -32,8 +33,12 @@ pub struct PlaybackControl {
 }
 
 impl PlaybackControl {
-    pub fn flush(&self) {
-        self.shared.flush_requested.store(true, Ordering::Release);
+    pub fn select(&self, turn: u64) {
+        self.shared.turn.store(turn, Ordering::Release);
+    }
+
+    pub fn accepts(&self, turn: u64) -> bool {
+        self.shared.turn.load(Ordering::Acquire) == turn
     }
 
     pub fn drained(&self) -> bool {
@@ -43,12 +48,12 @@ impl PlaybackControl {
 
 #[derive(Default)]
 struct Shared {
-    flush_requested: AtomicBool,
+    turn: AtomicU64,
     queued: AtomicUsize,
 }
 
 struct RealtimeState {
-    samples: Consumer<f32>,
+    samples: Consumer<Sample>,
     shared: Arc<Shared>,
 }
 
@@ -59,7 +64,7 @@ enum StreamCommand {
 
 impl Player {
     pub fn start(sample_rate: u32) -> Result<Self> {
-        let (producer, consumer) = RingBuffer::new(sample_rate as usize * RING_SECONDS);
+        let (producer, consumer) = RingBuffer::new(sample_rate as usize * RING_MILLIS / 1000);
         let shared = Arc::new(Shared::default());
         let (commands, command_receiver) = pw::channel::channel();
         let (ready_sender, ready) = std::sync::mpsc::sync_channel(1);
@@ -86,21 +91,8 @@ impl Player {
         })
     }
 
-    pub fn enqueue(&mut self, samples: &[f32]) {
-        let mut rest = samples;
-        while !rest.is_empty() {
-            let free = self.producer.slots();
-            if free == 0 {
-                thread::sleep(Duration::from_millis(5));
-                continue;
-            }
-            let count = free.min(rest.len());
-            if let Ok(chunk) = self.producer.write_chunk_uninit(count) {
-                chunk.fill_from_iter(rest[..count].iter().copied());
-                self.shared.queued.fetch_add(count, Ordering::AcqRel);
-                rest = &rest[count..];
-            }
-        }
+    pub fn enqueue(&mut self, turn: u64, samples: &[f32]) -> bool {
+        queue_samples(&mut self.producer, &self.shared, turn, samples)
     }
 
     pub fn control(&self) -> PlaybackControl {
@@ -108,6 +100,36 @@ impl Player {
             shared: self.shared.clone(),
         }
     }
+}
+
+fn queue_samples(
+    producer: &mut Producer<Sample>,
+    shared: &Shared,
+    turn: u64,
+    mut samples: &[f32],
+) -> bool {
+    let mut progress = std::time::Instant::now();
+    while !samples.is_empty() {
+        if shared.turn.load(Ordering::Acquire) != turn
+            || progress.elapsed() > Duration::from_secs(2)
+        {
+            return false;
+        }
+        let count = producer.slots().min(samples.len());
+        if count == 0 {
+            thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+        let Ok(chunk) = producer.write_chunk_uninit(count) else {
+            return false;
+        };
+        // Publish the count before the consumer can see and subtract these samples.
+        shared.queued.fetch_add(count, Ordering::AcqRel);
+        chunk.fill_from_iter(samples[..count].iter().map(|&sample| (turn, sample)));
+        samples = &samples[count..];
+        progress = std::time::Instant::now();
+    }
+    true
 }
 
 impl Drop for Player {
@@ -185,22 +207,26 @@ fn fill_buffer(stream: &pw::stream::Stream, state: &mut RealtimeState) {
 
 impl RealtimeState {
     fn fill(&mut self, output: &mut [[u8; SAMPLE_BYTES]]) {
-        if self.shared.flush_requested.swap(false, Ordering::AcqRel) {
-            let pending = self.samples.slots();
-            if let Ok(chunk) = self.samples.read_chunk(pending) {
-                chunk.commit_all();
-            }
-            self.shared.queued.fetch_sub(pending, Ordering::AcqRel);
+        if output.is_empty() {
+            return;
         }
-        let available = self.samples.slots().min(output.len());
+        let selected = self.shared.turn.load(Ordering::Acquire);
+        let available = self.samples.slots();
         let mut written = 0;
         if let Ok(chunk) = self.samples.read_chunk(available) {
-            for (slot, sample) in output.iter_mut().zip(chunk) {
-                *slot = sample.to_le_bytes();
-                written += 1;
+            let mut consumed = 0;
+            for (turn, sample) in chunk {
+                consumed += 1;
+                if turn == selected && turn != 0 {
+                    output[written] = sample.to_le_bytes();
+                    written += 1;
+                    if written == output.len() {
+                        break;
+                    }
+                }
             }
+            self.shared.queued.fetch_sub(consumed, Ordering::AcqRel);
         }
-        self.shared.queued.fetch_sub(written, Ordering::AcqRel);
         output[written..].fill([0; SAMPLE_BYTES]);
     }
 }
@@ -221,4 +247,56 @@ fn format_pod(sample_rate: u32) -> Result<Vec<u8>, pw::Error> {
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(object))
         .map(|(cursor, _)| cursor.into_inner())
         .map_err(|_| pw::Error::CreationFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_audio_cannot_displace_the_next_turn() {
+        let (mut producer, samples) = RingBuffer::new(8);
+        let shared = Arc::new(Shared::default());
+        let mut sink = RealtimeState {
+            samples,
+            shared: shared.clone(),
+        };
+        shared.turn.store(1, Ordering::Release);
+        assert!(queue_samples(&mut producer, &shared, 1, &[1., 2., 3., 4.]));
+        let mut output = [[0; SAMPLE_BYTES]; 2];
+        sink.fill(&mut output);
+        assert_eq!(output.map(f32::from_le_bytes), [1., 2.]);
+        shared.turn.store(2, Ordering::Release);
+        assert!(!queue_samples(&mut producer, &shared, 1, &[5.]));
+        assert!(queue_samples(&mut producer, &shared, 2, &[6., 7., 8.]));
+        sink.fill(&mut output);
+        assert_eq!(output.map(f32::from_le_bytes), [6., 7.]);
+        sink.fill(&mut output);
+        assert_eq!(output.map(f32::from_le_bytes), [8., 0.]);
+        assert_eq!(shared.queued.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn cancellation_unblocks_a_saturated_queue() {
+        let (mut producer, samples) = RingBuffer::new(4);
+        let shared = Arc::new(Shared::default());
+        shared.turn.store(1, Ordering::Release);
+        assert!(queue_samples(&mut producer, &shared, 1, &[1.; 4]));
+        let mut sink = RealtimeState {
+            samples,
+            shared: shared.clone(),
+        };
+        thread::scope(|scope| {
+            let blocked = scope.spawn(|| queue_samples(&mut producer, &shared, 1, &[2.]));
+            thread::sleep(Duration::from_millis(10));
+            let cancel = std::time::Instant::now();
+            shared.turn.store(0, Ordering::Release);
+            assert!(matches!(blocked.join(), Ok(false)));
+            assert!(cancel.elapsed() < Duration::from_millis(150));
+        });
+        let mut output = [[255; SAMPLE_BYTES]; 4];
+        sink.fill(&mut output);
+        assert_eq!(output.map(f32::from_le_bytes), [0.; 4]);
+        assert_eq!(shared.queued.load(Ordering::Acquire), 0);
+    }
 }

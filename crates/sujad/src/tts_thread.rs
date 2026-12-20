@@ -1,5 +1,3 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::thread;
 
@@ -25,22 +23,17 @@ pub enum TtsEvent {
 
 #[derive(Clone)]
 pub struct TtsHandle {
-    jobs: std_mpsc::Sender<TtsJob>,
-    current_turn: Arc<AtomicU64>,
+    jobs: std_mpsc::SyncSender<TtsJob>,
     playback: PlaybackControl,
 }
 
 impl TtsHandle {
-    pub fn speak(&self, turn_id: u64, text: String) {
-        let _ = self.jobs.send(TtsJob { turn_id, text });
+    pub fn speak(&self, turn_id: u64, text: String) -> bool {
+        self.jobs.try_send(TtsJob { turn_id, text }).is_ok()
     }
 
     pub fn set_current_turn(&self, turn_id: u64) {
-        self.current_turn.store(turn_id, Ordering::Release);
-    }
-
-    pub fn flush_playback(&self) {
-        self.playback.flush();
+        self.playback.select(turn_id);
     }
 
     pub fn playback_drained(&self) -> bool {
@@ -53,45 +46,47 @@ pub fn spawn(
     mut player: Player,
     events: mpsc::UnboundedSender<TtsEvent>,
 ) -> Result<TtsHandle> {
-    let (jobs, inbox) = std_mpsc::channel::<TtsJob>();
-    let current_turn = Arc::new(AtomicU64::new(0));
-    let current = current_turn.clone();
+    let (jobs, inbox) = std_mpsc::sync_channel::<TtsJob>(16);
+    let current = player.control();
     let playback = player.control();
     thread::Builder::new()
         .name("suja-tts".into())
         .spawn(move || {
-            let (chunks_tx, chunks_rx) = std_mpsc::channel::<Vec<f32>>();
             let mut spoken_turn = None;
             if let Err(error) = synthesizer.synthesize("Okay.", Box::new(|_: &[f32]| false)) {
                 tracing::warn!(%error, "synthesizer warm-up failed");
             }
             while let Ok(job) = inbox.recv() {
-                if current.load(Ordering::Acquire) != job.turn_id {
+                if !current.accepts(job.turn_id) {
                     continue;
                 }
-                let sender = chunks_tx.clone();
                 let turn_id = job.turn_id;
                 let started = std::time::Instant::now();
-                let gate = current.clone();
-                let result = synthesizer.synthesize(
+                let mut stalled = false;
+                let result = synthesizer.stream(
                     &job.text,
-                    Box::new(move |samples: &[f32]| {
-                        let live = gate.load(Ordering::Acquire) == turn_id;
-                        if live {
-                            let _ = sender.send(samples.to_vec());
+                    || current.accepts(turn_id),
+                    |samples| {
+                        if !player.enqueue(turn_id, samples) {
+                            stalled = current.accepts(turn_id);
+                            return false;
                         }
-                        live
-                    }),
+                        if spoken_turn != Some(turn_id) {
+                            spoken_turn = Some(turn_id);
+                            let _ = events.send(TtsEvent::FirstAudio { turn_id });
+                        }
+                        true
+                    },
                 );
-                while let Ok(chunk) = chunks_rx.try_recv() {
-                    if current.load(Ordering::Acquire) != turn_id {
-                        break;
-                    }
-                    if spoken_turn != Some(turn_id) {
-                        spoken_turn = Some(turn_id);
-                        let _ = events.send(TtsEvent::FirstAudio { turn_id });
-                    }
-                    player.enqueue(&chunk);
+                if !current.accepts(turn_id) {
+                    continue;
+                }
+                if stalled {
+                    let _ = events.send(TtsEvent::Failed {
+                        turn_id,
+                        message: "Audio output stalled".into(),
+                    });
+                    continue;
                 }
                 tracing::debug!(
                     turn = turn_id,
@@ -114,9 +109,5 @@ pub fn spawn(
             }
         })
         .context("spawn tts thread")?;
-    Ok(TtsHandle {
-        jobs,
-        current_turn,
-        playback,
-    })
+    Ok(TtsHandle { jobs, playback })
 }

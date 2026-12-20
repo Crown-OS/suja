@@ -287,3 +287,53 @@ fn cancellation_stops_callbacks_and_preserves_the_next_utterance() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs Pocket TTS and libonnxruntime"]
+fn incremental_decode_checks_cancellation_before_the_first_chunk() -> Result<()> {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    let mut voice = pocket()?;
+    let checks = Cell::new(0);
+    let mut callbacks = 0;
+    voice.stream(
+        "Seven silent sensors sampled six signals.",
+        || {
+            checks.set(checks.get() + 1);
+            checks.get() < 3
+        },
+        |_| {
+            callbacks += 1;
+            true
+        },
+    )?;
+    assert_eq!(callbacks, 0);
+    for sentence in [
+        "Seven silent sensors sampled six signals.",
+        "One, two, three, four, five, six, seven, eight, nine, ten.",
+        "The quiet river carried a long, slow, unbroken melody downstream.",
+    ] {
+        let start = Instant::now();
+        let mut first = None;
+        let mut chunks = 0;
+        voice.stream(
+            sentence,
+            || true,
+            |samples| {
+                if samples.iter().any(|sample| sample.abs() > 0.01) {
+                    first.get_or_insert(start.elapsed());
+                }
+                chunks += 1;
+                chunks < 2
+            },
+        )?;
+        assert_eq!(chunks, 2);
+        eprintln!(
+            "first speech {:?}, stopped at {:?}",
+            first.context("silent PCM")?,
+            start.elapsed()
+        );
+    }
+    Ok(())
+}

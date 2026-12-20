@@ -390,7 +390,6 @@ impl Orchestrator {
             tracing::debug!(turn = turn.id, "turn cancelled");
             turn.cancel.cancel();
             self.services.tts.set_current_turn(0);
-            self.services.tts.flush_playback();
         }
         self.set_state(AssistantState::Idle);
     }
@@ -406,8 +405,8 @@ impl Orchestrator {
                 chunks
             })
             .unwrap_or_default();
-        self.speak_chunks(turn_id, chunks);
         self.set_state(AssistantState::Speaking);
+        self.speak_chunks(turn_id, chunks);
         self.finish_if_done();
     }
 
@@ -647,8 +646,13 @@ impl Orchestrator {
             turn.tts_pending += chunks.len();
         });
         for chunk in chunks {
-            tracing::debug!(turn = turn_id, chunk = ?chunk, "speak");
-            self.services.tts.speak(turn_id, chunk);
+            if !self.services.tts.speak(turn_id, chunk) {
+                self.emit(Event::Failure(protocol::Failure {
+                    message: "Speech queue full".into(),
+                }));
+                self.cancel_turn();
+                return;
+            }
         }
     }
 
@@ -678,11 +682,10 @@ impl Orchestrator {
                 }
             }
             TtsEvent::Failed { turn_id, message } => {
-                self.with_turn(turn_id, |turn| {
-                    turn.tts_pending = turn.tts_pending.saturating_sub(1)
-                });
-                self.emit(Event::Failure(protocol::Failure { message }));
-                self.finish_if_done();
+                if self.turn.as_ref().is_some_and(|turn| turn.id == turn_id) {
+                    self.emit(Event::Failure(protocol::Failure { message }));
+                    self.cancel_turn();
+                }
             }
         }
     }
@@ -698,10 +701,22 @@ impl Orchestrator {
         if !self.services.tts.playback_drained() {
             let tts = self.services.tts.clone();
             let events = self.services.tts_events.clone();
-            let turn_id = self.turn.as_ref().map_or(0, |t| t.id);
+            let Some(turn) = self.turn.as_ref() else {
+                return;
+            };
+            let turn_id = turn.id;
+            let cancel = turn.cancel.clone();
             tokio::spawn(async move {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
                 while !tts.playback_drained() {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    tokio::select! {
+                        () = cancel.cancelled() => return,
+                        () = tokio::time::sleep_until(deadline) => {
+                            let _ = events.send(TtsEvent::Failed { turn_id, message: "Audio output stalled".into() });
+                            return;
+                        }
+                        () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                    }
                 }
                 let _ = events.send(TtsEvent::PlaybackDrained { turn_id });
             });

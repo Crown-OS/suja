@@ -26,7 +26,7 @@ const FRAMES_AFTER_END: usize = 3;
 const END_LOGIT: f32 = -4.0;
 const TEMPERATURE: f32 = 0.7;
 const FLOW_STEPS: usize = 5;
-const DECODER_CHUNK_FRAMES: usize = 15;
+const DECODER_CHUNK_FRAMES: usize = 5;
 const MAX_REFERENCE_SECONDS: usize = 10;
 const NOISE_SEED: u64 = 7;
 
@@ -55,9 +55,28 @@ impl PocketSynthesizer {
         })
     }
 
-    /// The latent frames of one piece of text, `frames * 32` values. Each piece starts the
-    /// noise from the same seed, as the reference does.
-    fn latents(&mut self, piece: &str) -> Result<Vec<f32>, SpeechError> {
+    /// Stream without retaining a second copy of the utterance. Check cancellation
+    /// before each latent frame, including during the first decoder batch.
+    pub fn stream(
+        &mut self,
+        text: &str,
+        live: impl Fn() -> bool,
+        mut sink: impl FnMut(&[f32]) -> bool,
+    ) -> Result<(), SpeechError> {
+        for piece in text::pieces(text) {
+            if !live() || !self.stream_piece(&piece, &live, &mut sink)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn stream_piece(
+        &mut self,
+        piece: &str,
+        live: &impl Fn() -> bool,
+        sink: &mut impl FnMut(&[f32]) -> bool,
+    ) -> Result<bool, SpeechError> {
         let mut noise = NormalNoise::new(NOISE_SEED, TEMPERATURE.sqrt());
         let token_ids = self.tokenizer.encode(piece);
         let text = self.model.condition_text(&token_ids)?;
@@ -72,9 +91,13 @@ impl PocketSynthesizer {
 
         let no_text = Tensor::from_array(([1usize, 0, EMBEDDING_WIDTH], Vec::<f32>::new()))?;
         let mut current = vec![f32::NAN; LATENT_WIDTH];
-        let mut latents = Vec::new();
+        let mut decoder = self.model.decoder_states()?;
+        let mut latents = Vec::with_capacity(DECODER_CHUNK_FRAMES * LATENT_WIDTH);
         let mut end_step = None;
         for step in 0..MAX_FRAMES {
+            if !live() {
+                return Ok(false);
+            }
             let frame =
                 TensorRef::from_array_view(([1usize, 1, LATENT_WIDTH], current.as_slice()))?;
             let (conditioning, end_logit) =
@@ -89,8 +112,19 @@ impl PocketSynthesizer {
             }
             current = self.next_latent(&conditioning, &mut noise)?;
             latents.extend_from_slice(&current);
+            if latents.len() == DECODER_CHUNK_FRAMES * LATENT_WIDTH {
+                let pcm = self.model.decode(&latents, &mut decoder)?;
+                if !live() || !sink(&pcm) {
+                    return Ok(false);
+                }
+                latents.clear();
+            }
         }
-        Ok(latents)
+        if latents.is_empty() {
+            return Ok(true);
+        }
+        let pcm = self.model.decode(&latents, &mut decoder)?;
+        Ok(live() && sink(&pcm))
     }
 
     /// Integrates the flow from noise at time 0 to the latent at time 1 with Euler steps.
@@ -120,18 +154,14 @@ impl Synthesizer for PocketSynthesizer {
 
     fn synthesize(&mut self, text: &str, mut on_chunk: ChunkSink) -> Result<Pcm, SpeechError> {
         let mut samples = Vec::new();
-        'pieces: for piece in text::pieces(text) {
-            let latents = self.latents(&piece)?;
-            let mut states = self.model.decoder_states()?;
-            for chunk in latents.chunks(DECODER_CHUNK_FRAMES * LATENT_WIDTH) {
-                let audio = self.model.decode(chunk, &mut states)?;
-                let keep_going = on_chunk(&audio);
-                samples.extend(audio);
-                if !keep_going {
-                    break 'pieces;
-                }
-            }
-        }
+        self.stream(
+            text,
+            || true,
+            |audio| {
+                samples.extend_from_slice(audio);
+                on_chunk(audio)
+            },
+        )?;
         Ok(Pcm {
             samples,
             sample_rate: SAMPLE_RATE,
