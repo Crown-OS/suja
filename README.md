@@ -1,3 +1,5 @@
+See the [implementation plan](docs/suja-visual-context-plan.md) and [local measurements](docs/benchmarks/local-milestones.md) for supported cases and release limits.
+
 ## Local voice service
 
 The packaged service starts with microphone access off. Install the speech and language models separately. Set `microphone_consent: true` in `~/.config/crownos/suja.ron` and restart `sujad.service`. Hold the configured key for at least two seconds to send a recording. Stop the service to revoke access immediately, then set the value to false.
