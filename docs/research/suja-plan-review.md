@@ -17,3 +17,7 @@ The first feasibility check is whether short Pocket TTS clauses can deliver the 
 ## Measurement review
 
 A separate Opus 5.5 session reviewed the measured outcomes after implementation. It accepted the narrow synthetic voice-to-terminal demonstration. It rejected extrapolation to human latency, automatic turn-taking, real vaults, battery performance, upgrades or commercial parity. See the [local results and exclusions](../benchmarks/local-milestones.md).
+
+## Offline history transfer
+
+Claude Code Opus 5.5 identified two recovery risks. An old client could recreate the source after a crash. A retry could then discard the only approved copy. Also, verification after a schema upgrade did not compare row counts with the source. The engine now records approval when it moves the source into the staging directory. A retry stops if a new source appears. The engine checks the counts of all original tables after the upgrade. Counts alone cannot detect a change to a field. The tests also check sample values and deletion behavior.

@@ -72,12 +72,22 @@ The runner generates “What failed here?” with Pocket. It feeds 20 ms PCM fra
 
 On the final debug run, the speech models loaded in 3.69 s. The three times from the first generated sample to the first playback callback were 1.391, 1.407 and 1.407 s. From the end of the generated question, they were 271, 287 and 287 ms. The monitor counted three groups with 6.86 s above threshold. The counts verify signal delivery. They do not measure intelligibility.
 
+### Offline history transfer
+
+Run `TRANSFER_ROWS=950000 cargo test --locked -p context-store --test transfer benchmark_transfer -- --ignored --nocapture` in the visual context engine. Use a temporary filesystem with room for the source, copy and rollback journal.
+
+The debug build took 745 ms for 10,000 synthetic rows and 27.94 s for 950,000 rows (1,007,599,616 bytes) on tmpfs. Each figure is one run after the recovery fix. The timer excludes fixture creation. These results do not predict disk speed or durability.
+
+The version 3 test preserved the event payload and checked that the upgraded store blocked a late write into a deleted interval. Other tests covered a crash with uncheckpointed events and deletions, a partial copy, cancellation, an invalid key, recovery with a wrong passphrase and a conflicting new database. A build without SQLCipher rejected transfer.
+
+The nested daemon test killed the process at the retirement prompt. On retry, a passphrase mismatch took 232 ms, refusal took 630 ms and approval took 645 ms. The test used a simulated Zenity dialog in a private mount namespace and synthetic data. The service exited 12.94 ms after compositor shutdown.
+
 ## Release limits
 
-Keep the developer profile opt-in. No pilot, ISO change, live installation, physical-device power test or commercial comparison was performed. The tests do not cover migration of a legacy database, forced OS downgrade, physical power loss, exhaustive deletion of previously exported results, or interactive confirmation by a real user. Keep early automatic turn detection, visual reasoning on image crops and multi-step writes disabled.
+Keep the developer profile opt-in. No pilot, ISO change, live installation, physical-device power test or commercial comparison was performed. The tests do not cover migration on a deployed system, forced OS downgrade, physical power loss, exhaustive deletion of previously exported results, or interactive confirmation by a real user. Keep early automatic turn detection, visual reasoning on image crops and multi-step writes disabled.
 
 Merge the shared recognition loader in Crowndictator and the context protocol in the visual context engine before building Suja against remote main branches. Local tests used the sibling workspace patches.
 
 ## Regression checks
 
-On 20 December 2026, `just check` resolved all 11 initialized components. Formatting and the locked library, binary and integration suites passed under nested Crownpositor. Suja had 177 passing tests and 16 ignored. Visual context had 451 passing tests and 22 ignored. The counts exclude the separate runs of selected ignored fixtures above. The shared recognition crate passed 22 unit tests and the new local loader integration test. One recognition test was ignored. The IPC dependency still emits an AsyncFd deprecation warning.
+On 20 December 2026, `just check` resolved all 11 initialized components. Formatting and the locked library, binary and integration suites passed under nested Crownpositor. Suja had 177 passing tests and 16 ignored. Visual context had 455 passing tests and 23 ignored. The counts exclude the separate runs of selected ignored fixtures above. The shared recognition crate passed 22 unit tests and the new local loader integration test. One recognition test was ignored. The IPC dependency still emits an AsyncFd deprecation warning.
