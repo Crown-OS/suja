@@ -1,47 +1,78 @@
 #!/bin/sh
-# Installs the voice activity, speech and language models suja needs into
-# ${1:-/usr/share/crownos/suja/models}. The speech recognition model is the one of crowndictator,
-# which sujad finds or downloads itself.
-# Pass --skip-llm to leave the 2.3 GiB language model out (for example on a CI image).
-# A model that is already there is not downloaded again. Each model appears complete or not
-# at all, and .complete appears when all of them are there.
+# Install the pinned voice and language models. Crowndictator supplies recognition.
 set -eu
 
-MODELS_ROOT="${1:-/usr/share/crownos/suja/models}"
-SKIP_LLM="${2:-}"
-# The ONNX exports of Silero VAD and Pocket TTS on the sherpa-onnx release page.
-MODEL_RELEASES="https://github.com/k2-fsa/sherpa-onnx/releases/download"
+root=${1:-/usr/share/crownos/suja/models}
+mode=${2:-}
+case "$mode" in
+    ""|--skip-llm|--verify-only) ;;
+    *) echo "Use --skip-llm or --verify-only" >&2; exit 2 ;;
+esac
 
-install -d -m 0755 "$MODELS_ROOT/vad" "$MODELS_ROOT/tts" "$MODELS_ROOT/llm"
-workdir="$(mktemp -d "$MODELS_ROOT/.download.XXXXXX")"
-trap 'rm -rf "$workdir"' EXIT INT TERM
+manifest=$(realpath "$(dirname "$0")/pocket.sha256")
+releases=https://github.com/k2-fsa/sherpa-onnx/releases/download
+pocket=sherpa-onnx-pocket-tts-int8-2026-01-26
+qwen=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+revision=a06e946bb6b655725eafa393f4a9745d460374c9
+
+for path in "$root" "$root/vad" "$root/tts" "$root/llm" "$root/tts/$pocket" "$root/.complete"; do
+    if [ -L "$path" ]; then
+        echo "Refusing a symbolic link at $path" >&2
+        exit 1
+    fi
+done
+
+if [ "$mode" != --verify-only ]; then
+    mkdir -p "$root/vad" "$root/tts" "$root/llm"
+    exec 9<"$root"
+    flock -x 9
+    workdir=$(mktemp -d "$root/.download.XXXXXX")
+    trap 'rm -rf "$workdir"' EXIT
+    trap 'exit 1' INT TERM
+    rm -f "$root/.complete"
+fi
+
+verify() {
+    [ -f "$1" ] && [ ! -L "$1" ] || { echo "Missing or invalid file $1" >&2; exit 1; }
+    printf '%s  %s\n' "$2" "$1" | sha256sum --check --strict --quiet -
+}
 
 fetch() {
-    url="$1"; dest="$2"
-    [ -e "$dest" ] && return 0
-    curl --fail --location --retry 3 --silent --show-error --output "$workdir/file" "$url"
+    if [ "$mode" = --verify-only ] || [ -e "$2" ] || [ -L "$2" ]; then
+        verify "$2" "$3"
+        return
+    fi
+    curl --disable --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+        --silent --show-error --output "$workdir/file" "$1"
+    verify "$workdir/file" "$3"
     chmod 0644 "$workdir/file"
-    mv "$workdir/file" "$dest"
+    mv -T "$workdir/file" "$2"
 }
 
-fetch_archive() {
-    path="$1"; kind="$2"
-    name="$(basename "$path" .tar.bz2)"
-    [ -e "$MODELS_ROOT/$kind/$name" ] && return 0
-    curl --fail --location --retry 3 --silent --show-error --output "$workdir/model.tar.bz2" "$MODEL_RELEASES/$path"
-    install -d -m 0755 "$workdir/$kind"
-    tar --extract --bzip2 --no-same-owner --file "$workdir/model.tar.bz2" --directory "$workdir/$kind"
-    rm "$workdir/model.tar.bz2"
-    chmod -R a+rX "$workdir/$kind/$name"
-    mv "$workdir/$kind/$name" "$MODELS_ROOT/$kind/$name"
-}
+verify_pocket() (
+    cd "$1"
+    [ -z "$(find . -type l -print -quit)" ] || exit 1
+    sha256sum --check --strict --quiet "$manifest"
+)
 
-fetch "$MODEL_RELEASES/asr-models/silero_vad.onnx" "$MODELS_ROOT/vad/silero_vad.onnx"
-fetch_archive "tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2" tts
-
-if [ "$SKIP_LLM" != "--skip-llm" ]; then
-    fetch "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" \
-        "$MODELS_ROOT/llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-    touch "$MODELS_ROOT/.complete"
+fetch "$releases/asr-models/silero_vad.onnx" "$root/vad/silero_vad.onnx" \
+    9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6
+if [ "$mode" != --skip-llm ]; then
+    fetch "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/$revision/$qwen" \
+        "$root/llm/$qwen" 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597
 fi
-echo "suja models installed in $MODELS_ROOT"
+
+if [ "$mode" = --verify-only ] || [ -e "$root/tts/$pocket" ]; then
+    verify_pocket "$root/tts/$pocket"
+else
+    fetch "$releases/tts-models/$pocket.tar.bz2" "$workdir/model.tar.bz2" \
+        f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293
+    tar --extract --bzip2 --no-same-owner --file "$workdir/model.tar.bz2" --directory "$workdir"
+    verify_pocket "$workdir/$pocket"
+    mv -T "$workdir/$pocket" "$root/tts/$pocket"
+fi
+if [ -z "$mode" ]; then
+    touch "$workdir/complete"
+    mv -T "$workdir/complete" "$root/.complete"
+fi
+echo "Verified Suja models in $root"

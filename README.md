@@ -38,9 +38,9 @@ packaging/fetch-models.sh ~/.cache/crownos/suja/models
 
 The daemon looks in `/usr/share/crownos/suja/models` first, then `~/.cache/crownos/suja/models`.
 
-In the package, `sujad.service` starts `suja-models.service`, which runs this script for `~/.cache/crownos/suja/models` until all the models are there.
+Start `suja-models.service` separately to install or check the packaged models. Run `packaging/fetch-models.sh ~/.cache/crownos/suja/models --verify-only` to check the cached language, speech synthesis and activity models offline. The installer verifies the Pocket archive before extraction and checks the extracted files. A mismatch stops installation. Move the damaged files aside and run the installer again.
 
-Speech recognition uses the model of crowndictator (Nemotron Speech Streaming). sujad finds it in `~/.cache/crowndictator/models`, or downloads it from the Hugging Face hub at its first start, so the two apps keep one copy.
+Install the shared Nemotron Speech Streaming model through crowndictator before starting the local service. It must be available in `~/.cache/crowndictator/models` or the configured local directory. The packaged voice service cannot download it. The Suja model installer does not verify this separate model.
 
 The speech models run in ONNX Runtime of the system (package `onnxruntime`, or `onnxruntime-cuda` for `stt_gpu`). sujad loads `/usr/lib/libonnxruntime.so` at run time; set `ORT_DYLIB_PATH` to use another library. To run the live speech tests, see `crates/suja-speech/tests/live_speech.rs`.
 
@@ -166,7 +166,7 @@ SUJA_LIVE_MODEL=/path/to/model.gguf cargo test -p suja-model-llama --test live_s
 ### Ask about a Cargo failure
 
 Use a matching version of the visual context engine that supports `focused_v1`.
-With the user's consent, start `crown-contextd --on-demand`. Grant the Suja
+With the user's consent, start `crown-contextd-on-demand.service` or run `crown-contextd --on-demand`. Grant the Suja
 daemon Metadata and Text access. Keep the secrets vault available. Set
 `focused_terminal: true` in the voice configuration and restart the daemon.
 Hold the key and say “What failed here?” To request the same spoken answer
