@@ -121,19 +121,23 @@ fn the_reference_clip_is_recognized() -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[ignore = "needs SUJA_LIVE_POCKET_DIR, the crowndictator model and libonnxruntime"]
-fn spoken_text_comes_back_from_the_recognizer() -> Result<()> {
-    const SENTENCE: &str = "The quick brown fox jumps over the lazy dog near the river bank.";
+fn pocket() -> Result<PocketSynthesizer> {
     let directory = path_from("SUJA_LIVE_POCKET_DIR")?;
-    let mut synthesizer = PocketSynthesizer::new(&TtsOptions {
+    Ok(PocketSynthesizer::new(&TtsOptions {
         model_dir: directory.clone(),
         backend: TtsBackend::Pocket {
             reference_voice: directory.join("test_wavs/bria.wav"),
         },
         threads: 4,
         speed: 1.0,
-    })?;
+    })?)
+}
+
+#[test]
+#[ignore = "needs SUJA_LIVE_POCKET_DIR, the crowndictator model and libonnxruntime"]
+fn spoken_text_comes_back_from_the_recognizer() -> Result<()> {
+    const SENTENCE: &str = "The quick brown fox jumps over the lazy dog near the river bank.";
+    let mut synthesizer = pocket()?;
     let started = std::time::Instant::now();
     let first_chunk = std::sync::Arc::new(std::sync::Mutex::new(None));
     let first = first_chunk.clone();
@@ -177,5 +181,109 @@ fn spoken_text_comes_back_from_the_recognizer() -> Result<()> {
     let error_rate = word_error_rate(&text, SENTENCE);
     eprintln!("heard {text:?}, WER {error_rate:.3}");
     assert!(error_rate <= 0.2, "WER {error_rate}: {text:?}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs Pocket TTS and Nemotron, run with --nocapture --test-threads=1"]
+fn compare_clause_and_sentence_latency() -> Result<()> {
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    const SENTENCE: &str = "The build failed because the compiler could not find the file.";
+    const CLAUSES: &[&str] = &[
+        "The build failed.",
+        "Because the compiler could not find the file.",
+    ];
+    let mut synthesizer = pocket()?;
+    let mut recognizer = Recognizer::load(&RecognizerOptions::default())?;
+    synthesizer.synthesize("Okay.", Box::new(|_| true))?;
+    for trial in 0..5 {
+        let mut cases = [("sentence", &[SENTENCE][..]), ("clauses", CLAUSES)];
+        if trial % 2 == 1 {
+            cases.reverse();
+        }
+        for (mode, pieces) in cases {
+            let (sender, first) = mpsc::sync_channel(1);
+            let mut samples = Vec::new();
+            let started = Instant::now();
+            for piece in pieces {
+                let sender = sender.clone();
+                let pcm = synthesizer.synthesize(
+                    piece,
+                    Box::new(move |chunk| {
+                        if chunk.iter().any(|sample| sample.abs() > 0.01) {
+                            let _ = sender.try_send(started.elapsed());
+                        }
+                        true
+                    }),
+                )?;
+                samples.extend(pcm.samples);
+            }
+            let total = started.elapsed();
+            let first_pcm = first.try_recv().context("no speech above -40 dBFS")?;
+            anyhow::ensure!(samples.iter().all(|sample| sample.is_finite()));
+            let clipped = samples.iter().filter(|sample| sample.abs() >= 1.0).count();
+            let mut resampler = Resampler::new(synthesizer.sample_rate(), SPEECH_SAMPLE_RATE)?;
+            let mut audio = resampler.process(&samples);
+            audio.extend(resampler.flush());
+            let mut transcription = recognizer.transcription();
+            for chunk in audio.chunks(1_600) {
+                transcription.feed(chunk)?;
+            }
+            let wer = word_error_rate(&transcription.finish()?, SENTENCE);
+            eprintln!(
+                "mode={mode} trial={trial} first_pcm_ms={} total_ms={} samples={} clipped={clipped} wer={wer:.3}",
+                first_pcm.as_millis(),
+                total.as_millis(),
+                samples.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs SUJA_LIVE_POCKET_DIR and libonnxruntime"]
+fn cancellation_stops_callbacks_and_preserves_the_next_utterance() -> Result<()> {
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    const INTERRUPTED: &str = "The quick brown fox jumps over the lazy dog near the riverbank at dawn. Then it returns to the forest.";
+    const NEXT: &str = "Seven silver swans swam silently southward.";
+    let mut synthesizer = pocket()?;
+    let baseline = synthesizer.synthesize(NEXT, Box::new(|_| true))?;
+    anyhow::ensure!(!baseline.samples.is_empty());
+    for limit in [1, 3] {
+        let (sender, chunks) = mpsc::channel();
+        let mut calls = 0;
+        let started = Instant::now();
+        let cancelled = synthesizer.synthesize(
+            INTERRUPTED,
+            Box::new(move |chunk| {
+                calls += 1;
+                sender.send((chunk.to_vec(), Instant::now())).is_ok() && calls < limit
+            }),
+        )?;
+        let returned = Instant::now();
+        let chunks: Vec<_> = chunks.try_iter().collect();
+        anyhow::ensure!(chunks.len() == limit);
+        let (_, stopped) = chunks.last().context("missing cancellation callback")?;
+        anyhow::ensure!(
+            chunks
+                .iter()
+                .flat_map(|(chunk, _)| chunk)
+                .eq(&cancelled.samples)
+        );
+        let recovery = Instant::now();
+        let recovered = synthesizer.synthesize(NEXT, Box::new(|_| true))?;
+        eprintln!(
+            "chunks={limit} start_to_stop={:?} stop_to_return={:?} recovery={:?}",
+            stopped.duration_since(started),
+            returned.duration_since(*stopped),
+            recovery.elapsed()
+        );
+        anyhow::ensure!(baseline == recovered, "speech changed after cancellation");
+    }
     Ok(())
 }
