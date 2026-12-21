@@ -60,7 +60,7 @@ impl DesktopSession {
             .map(|element| (window, element)))
     }
 
-    /// Acts on the element. A stale ref is found again by its role and name in a new view. An
+    /// Acts on the element. A stale ref requires a fresh decision. An
     /// action that needs the agent's cursor moves the user's window to the agent workspace.
     async fn act_on(
         &mut self,
@@ -70,7 +70,7 @@ impl DesktopSession {
     ) -> Result<Result<Element, Refused>, DesktopError> {
         self.begin_action().await?;
         let mut current = element.clone();
-        let (mut refound, mut waited) = (false, false);
+        let mut waited = false;
         loop {
             match self
                 .client
@@ -85,13 +85,6 @@ impl DesktopSession {
                     tracing::info!(window = %window.identifier, "moving the window to the agent workspace");
                     self.client.make_hidden(&window.identifier).await?;
                     self.moved_windows.push(window.identifier.clone());
-                    match self.find_again(window, &current).await? {
-                        Some(found) => current = found,
-                        None => return Ok(Err(format!("{} is gone", element_label(element)))),
-                    }
-                }
-                ActOutcome::Stale(_) if !refound => {
-                    refound = true;
                     match self.find_again(window, &current).await? {
                         Some(found) => current = found,
                         None => return Ok(Err(format!("{} is gone", element_label(element)))),
@@ -124,11 +117,15 @@ impl DesktopSession {
     ) -> Result<Option<Element>, DesktopError> {
         let view = self.take_view(window).await?;
         let wanted = normalize(&element.name);
-        Ok(view
-            .elements
-            .iter()
-            .find(|found| found.role == element.role && normalize(&found.name) == wanted)
-            .cloned())
+        let mut matches = view.elements.iter().filter(|found| {
+            found.source == element.source
+                && found.source_id == element.source_id
+                && found.role == element.role
+                && normalize(&found.name) == wanted
+                && found.secure == element.secure
+        });
+        let first = matches.next();
+        Ok(first.filter(|_| matches.next().is_none()).cloned())
     }
 
     pub(super) async fn click(

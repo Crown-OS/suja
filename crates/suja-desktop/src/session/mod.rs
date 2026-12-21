@@ -120,7 +120,11 @@ impl DesktopSession {
             ))),
         };
         match outcome {
-            Err(fatal @ (DesktopError::Stopped | DesktopError::Unavailable(_))) => Err(fatal),
+            Err(
+                fatal @ (DesktopError::Stopped
+                | DesktopError::Interrupted
+                | DesktopError::Unavailable(_)),
+            ) => Err(fatal),
             Err(error) => Ok(StepOutcome::failed(error.to_string())),
             Ok(outcome) => Ok(outcome),
         }

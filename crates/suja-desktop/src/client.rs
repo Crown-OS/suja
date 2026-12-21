@@ -77,27 +77,21 @@ impl ComputerUse {
         Ok(client)
     }
 
-    /// Sends the request again after a pause; the daemon does nothing with a held request.
+    /// The user can change the target while a request is held. Never replay it.
     async fn request<M: MethodMsg>(
         &self,
         args: &M::Args,
-        fds: &[OwnedFd],
+        fds: Vec<OwnedFd>,
     ) -> Result<M::Reply, DesktopError> {
-        loop {
-            let copies = fds
-                .iter()
-                .map(OwnedFd::try_clone)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| DesktopError::Unavailable(error.to_string()))?;
-            match self.send::<M>(args, copies).await {
-                Err(crownos_ipc::Error::Remote(remote)) if remote.code == error_code::PAUSED => {
-                    self.wait_while_paused().await?;
-                }
-                Err(crownos_ipc::Error::Remote(remote)) if remote.code == error_code::STOPPED => {
-                    return Err(DesktopError::Stopped);
-                }
-                reply => return Ok(reply?),
+        match self.send::<M>(args, fds).await {
+            Err(crownos_ipc::Error::Remote(remote)) if remote.code == error_code::PAUSED => {
+                self.wait_while_paused().await?;
+                Err(DesktopError::Interrupted)
             }
+            Err(crownos_ipc::Error::Remote(remote)) if remote.code == error_code::STOPPED => {
+                Err(DesktopError::Stopped)
+            }
+            reply => Ok(reply?),
         }
     }
 
@@ -125,12 +119,13 @@ impl ComputerUse {
         &self,
         args: &M::Args,
     ) -> Result<ActOutcome, DesktopError> {
-        loop {
-            match self.request::<M>(args, &[]).await? {
-                ActOutcome::Paused => self.wait_while_paused().await?,
-                ActOutcome::Stopped(_) => return Err(DesktopError::Stopped),
-                outcome => return Ok(outcome),
+        match self.request::<M>(args, Vec::new()).await? {
+            ActOutcome::Paused => {
+                self.wait_while_paused().await?;
+                Err(DesktopError::Interrupted)
             }
+            ActOutcome::Stopped(_) => Err(DesktopError::Stopped),
+            outcome => Ok(outcome),
         }
     }
 
@@ -139,13 +134,13 @@ impl ComputerUse {
             &proto::begin_task {
                 title: title.to_owned(),
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
 
     pub async fn end_task(&self) -> Result<(), DesktopError> {
-        self.request::<proto::end_task>(&proto::end_task {}, &[])
+        self.request::<proto::end_task>(&proto::end_task {}, Vec::new())
             .await
     }
 
@@ -155,7 +150,7 @@ impl ComputerUse {
     }
 
     pub async fn list_windows(&self) -> Result<Vec<WindowInfo>, DesktopError> {
-        self.request::<proto::list_windows>(&proto::list_windows {}, &[])
+        self.request::<proto::list_windows>(&proto::list_windows {}, Vec::new())
             .await
     }
 
@@ -165,7 +160,7 @@ impl ComputerUse {
                 window: window.to_owned(),
                 interactive_only: false,
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -195,7 +190,7 @@ impl ComputerUse {
             &proto::make_hidden {
                 window: window.to_owned(),
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -205,7 +200,7 @@ impl ComputerUse {
             &proto::make_visible {
                 window: window.to_owned(),
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -215,7 +210,7 @@ impl ComputerUse {
             &proto::focus {
                 window: window.to_owned(),
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -227,7 +222,7 @@ impl ComputerUse {
                 command,
                 headless: false,
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -237,7 +232,7 @@ impl ComputerUse {
             &proto::open_url {
                 url: url.to_owned(),
             },
-            &[],
+            Vec::new(),
         )
         .await
     }
@@ -253,7 +248,7 @@ impl ComputerUse {
                 &proto::screenshot {
                     window: window.to_owned(),
                 },
-                &[sink],
+                vec![sink],
             )
             .await?;
         let mut png = Vec::with_capacity(usize::try_from(info.png_bytes).unwrap_or_default());

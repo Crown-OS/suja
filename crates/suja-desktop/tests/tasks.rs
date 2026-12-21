@@ -315,12 +315,12 @@ async fn a_stop_on_the_workspace_ends_the_task() {
     assert!(
         state
             .lock()
-            .is_ok_and(|s| s.connections == 2 && s.tasks.len() == 1 && s.ended == 1)
+            .is_ok_and(|s| s.connections == 2 && s.tasks.len() == 1 && s.ended == 0)
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_takeover_holds_the_step_until_the_user_gives_it_back() {
+async fn a_takeover_discards_the_held_step_on_resume() {
     let (dir, state) = fake_daemon();
     if let Ok(mut state) = state.lock() {
         state.act_answers.push_back(ActOutcome::Paused);
@@ -332,12 +332,10 @@ async fn a_takeover_holds_the_step_until_the_user_gives_it_back() {
             .start("change the wallpaper", CancellationToken::new())
             .await,
     );
-    assert_eq!(report.status, TaskStatus::Completed);
-    assert_eq!(
-        state.lock().map(|s| s.acts.len()).unwrap_or(0),
-        1,
-        "the click runs after the resume"
+    assert!(
+        matches!(report.status, TaskStatus::Failed(ref message) if message.contains("resumed"))
     );
+    assert!(state.lock().is_ok_and(|s| s.acts.is_empty()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

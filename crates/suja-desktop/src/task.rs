@@ -368,7 +368,8 @@ impl DesktopAgent {
                 let rest = calls.get(index + 1..).unwrap_or_default();
                 match self.next(&mut run, call, &outcome, "").await {
                     Next::Result(result) => {
-                        let ends_round = result.content.contains("completion check found");
+                        let ends_round =
+                            !outcome.ok || result.content.contains("completion check found");
                         results.push(result);
                         if ends_round {
                             results.extend(rest.iter().map(not_run));
@@ -606,7 +607,9 @@ impl DesktopAgent {
     }
 
     async fn finish(&self, mut run: TaskRun, status: TaskStatus, summary: String) -> TaskEnd {
-        run.session.end().await;
+        if status != TaskStatus::Stopped {
+            run.session.end().await;
+        }
         if status == TaskStatus::Stopped {
             self.client.disconnect_after_stop().await;
         }

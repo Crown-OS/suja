@@ -4,6 +4,10 @@ use crownos_computer_use_protocol::STOPPED_MESSAGE;
 pub enum DesktopError {
     #[error("{STOPPED_MESSAGE}")]
     Stopped,
+    #[error(
+        "The user resumed. The held step was discarded. Check the current window before continuing."
+    )]
+    Interrupted,
     #[error("crownos-computer-use is not available: {0}")]
     Unavailable(String),
     #[error("{0}")]
