@@ -140,8 +140,24 @@ impl DesktopSession {
     pub(super) async fn visual_read(
         &mut self,
         wanted: Option<&str>,
+        watch: bool,
     ) -> Result<StepOutcome, DesktopError> {
         let window = self.resolve_window(wanted).await?;
+        if watch {
+            let result = crownos_ui_vision::watch(
+                || self.client.screenshot(&window.identifier),
+                Duration::from_secs(2),
+            )
+            .await?;
+            return Ok(StepOutcome::looked(
+                if result.changed {
+                    "Window pixels changed. Verify with a fresh read."
+                } else {
+                    "No visual change observed."
+                },
+                "",
+            ));
+        }
         let png = self.client.screenshot(&window.identifier).await?;
         let reading = crownos_ui_vision::recognize(&png)
             .await

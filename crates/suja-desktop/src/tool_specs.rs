@@ -50,6 +50,11 @@ pub fn tool_specs(with_vision: bool) -> Vec<ToolSpec> {
             json!({"type":"object","properties":{"window":window_property()}}),
         ),
         spec(
+            "watch_window",
+            "Watch one authorized window for a visual change for up to two seconds. Verify the result with a fresh read.",
+            json!({"type":"object","properties":{"window":window_property()}}),
+        ),
+        spec(
             "read_window",
             "Read the buttons, fields, links, tabs and text of a window. Each line is: ref role \"name\" = value. Use the ref or the name with click and type_text. Example: {\"window\": \"Settings\", \"filter\": \"wallpaper\"}. Read again after the window changes, because old refs stop working.",
             json!({"type": "object", "properties": {"window": window_property(), "filter": {"type": "string", "description": "Only elements that contain these words"}}}),

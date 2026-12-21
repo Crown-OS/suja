@@ -203,6 +203,7 @@ pub(super) fn guidance(name: &str) -> bool {
         name,
         "list_windows"
             | "read_image_text"
+            | "watch_window"
             | "read_window"
             | "look"
             | "ask_user"
