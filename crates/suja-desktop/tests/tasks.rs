@@ -797,3 +797,17 @@ async fn an_unrecognized_verdict_does_not_confirm_completion() {
     );
     assert_eq!(report.status, TaskStatus::NotCompleted, "{report:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_before_a_direct_launch_prevents_the_action() {
+    let (dir, state) = fake_daemon();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let report = finished(
+        agent(ScriptedModel::new(vec![]), &dir)
+            .start("open Files", cancel)
+            .await,
+    );
+    assert_eq!(report.status, TaskStatus::Cancelled);
+    assert!(state.lock().is_ok_and(|s| s.tasks.is_empty()));
+}

@@ -113,6 +113,7 @@ pub enum TaskEnd {
 }
 
 struct TaskRun {
+    cancel: CancellationToken,
     task: String,
     transcript: Vec<Entry>,
     session: DesktopSession,
@@ -168,6 +169,7 @@ impl DesktopAgent {
             Err(error) => return TaskEnd::Finished(failed_to_start(error)),
         };
         let run = TaskRun {
+            cancel: cancel.clone(),
             task: task.to_owned(),
             transcript: Vec::new(),
             session,
@@ -219,7 +221,12 @@ impl DesktopAgent {
             tool: call.name.clone(),
             arguments: call.arguments.to_string(),
         });
-        let outcome = match run.session.execute(&call, false).await {
+        let outcome = tokio::select! {
+            biased;
+            () = run.cancel.cancelled() => return Ok(self.finish(*run, TaskStatus::Cancelled, String::new()).await),
+            outcome = run.session.execute(&call, false) => outcome,
+        };
+        let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(fatal) => return Ok(self.end_on_fatal(*run, fatal).await),
         };
@@ -261,6 +268,7 @@ impl DesktopAgent {
             mut earlier_results,
             skipped,
         } = waiting;
+        run.cancel = cancel.clone();
         let outcome = tokio::select! {
             biased;
             () = cancel.cancelled() => return self.finish(run, TaskStatus::Cancelled, String::new()).await,
@@ -467,7 +475,12 @@ impl DesktopAgent {
         run: &mut TaskRun,
         summary: &str,
     ) -> Result<(TaskStatus, String), String> {
-        let verdict = self.check(run, summary).await;
+        let cancel = run.cancel.clone();
+        let verdict = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Ok((TaskStatus::Cancelled, String::new())),
+            verdict = self.check(run, summary) => verdict,
+        };
         run.checks += 1;
         match verdict {
             Some(Verdict::Complete) => Ok((TaskStatus::Completed, summary.to_owned())),
@@ -502,12 +515,7 @@ impl DesktopAgent {
             window: &window,
         });
         let text = self
-            .text_reply(
-                check_instructions(),
-                request,
-                CHECK_TOKENS,
-                &CancellationToken::new(),
-            )
+            .text_reply(check_instructions(), request, CHECK_TOKENS, &run.cancel)
             .await
             .map_err(|error| tracing::info!(%error, "the completion check failed"))
             .ok()?;
@@ -565,7 +573,11 @@ impl DesktopAgent {
     ) -> Result<Option<AssistantReply>, ModelError> {
         let mut stream = self.model.stream(request, cancel.clone());
         let mut reply = AssistantReply::default();
-        while let Some(event) = stream.recv().await {
+        while let Some(event) = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Ok(None),
+            event = stream.recv() => event,
+        } {
             match event? {
                 ModelEvent::Text(text) => reply.text.push_str(&text),
                 ModelEvent::ToolCall(call) => reply.tool_calls.push(call),
