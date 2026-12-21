@@ -209,8 +209,10 @@ impl DesktopAgent {
         tracing::debug!(route = ?task_route, "desktop task route");
         let call = match task_route {
             Route::Agent => return Err(run),
-            Route::OpenApp(name) => routed_call("open_app", json!({ "name": name })),
-            Route::OpenUrl(url) => routed_call("open_url", json!({ "url": url })),
+            Route::OpenApp(name) => {
+                routed_call("open_app", json!({ "name": name, "private":false }))
+            }
+            Route::OpenUrl(url) => routed_call("open_url", json!({ "url": url, "browser":"user" })),
         };
         run.steps += 1;
         self.report_progress(Progress::Started {

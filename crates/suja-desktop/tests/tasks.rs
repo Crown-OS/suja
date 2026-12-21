@@ -754,3 +754,33 @@ async fn nested_private_controls() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_requested_private_result_moves_to_the_user() {
+    let (dir, state) = fake_daemon();
+    let model = ScriptedModel::new(vec![
+        ("present_window", json!({"window":"settings-1"})),
+        ("open_url", json!({"url":"https://example.org"})),
+        ("present_window", json!({"window":"settings-1"})),
+        done(true),
+    ]);
+    let report = finished(
+        agent(model, &dir)
+            .start(
+                "Prepare the page and show me the result",
+                CancellationToken::new(),
+            )
+            .await,
+    );
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("opened privately"))
+    );
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.moves == ["visible settings-1"] && !s.private)
+    );
+}

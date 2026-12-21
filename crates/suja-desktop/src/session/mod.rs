@@ -5,6 +5,7 @@ mod arguments;
 mod elements;
 mod generated;
 mod launch;
+mod presentation;
 mod windows;
 
 use std::collections::{HashMap, HashSet};
@@ -38,6 +39,7 @@ pub struct DesktopSession {
     typed_field: Option<(String, Element)>,
     /// The user's windows that went to the agent workspace, where the agent's cursor works.
     moved_windows: Vec<String>,
+    private_windows: HashSet<String>,
 }
 
 /// A step failed in a way that ends the task.
@@ -59,6 +61,7 @@ impl DesktopSession {
             known_windows: HashSet::new(),
             typed_field: None,
             moved_windows: Vec::new(),
+            private_windows: HashSet::new(),
         }
     }
 
@@ -100,7 +103,17 @@ impl DesktopSession {
         let outcome = match call.name.as_str() {
             name if name.starts_with("ui_") => self.generated_call(call, approved).await,
             "list_windows" => self.list_windows().await,
-            "open_app" => self.open_app(str_argument(arguments, "name")).await,
+            "open_app" => {
+                self.open_app(
+                    str_argument(arguments, "name"),
+                    bool_argument(arguments, "private").unwrap_or(true),
+                )
+                .await
+            }
+            "present_window" => {
+                self.present(str_argument(arguments, "window").unwrap_or_default())
+                    .await
+            }
             "focus_window" => self.focus_window(str_argument(arguments, "window")).await,
             "read_window" => {
                 self.read_window(
@@ -123,7 +136,7 @@ impl DesktopSession {
             "open_url" => {
                 self.open_url(
                     str_argument(arguments, "url").unwrap_or_default(),
-                    str_argument(arguments, "browser") == Some("agent"),
+                    str_argument(arguments, "browser") != Some("user"),
                 )
                 .await
             }

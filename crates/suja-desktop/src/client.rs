@@ -224,14 +224,16 @@ impl ComputerUse {
 
     /// Starts a program on the user's screen and gives its process id.
     pub async fn launch(&self, command: Vec<String>) -> Result<u32, DesktopError> {
-        self.request::<proto::launch>(
-            &proto::launch {
-                command,
-                headless: false,
-            },
-            Vec::new(),
-        )
-        .await
+        self.launch_on(command, false).await
+    }
+
+    pub(crate) async fn launch_on(
+        &self,
+        command: Vec<String>,
+        headless: bool,
+    ) -> Result<u32, DesktopError> {
+        self.request::<proto::launch>(&proto::launch { command, headless }, Vec::new())
+            .await
     }
 
     pub async fn open_url(&self, url: &str) -> Result<WindowInfo, DesktopError> {

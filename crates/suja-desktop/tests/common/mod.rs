@@ -201,6 +201,7 @@ impl Handler for FakeDaemon<'_> {
     }
 
     fn make_visible(&mut self, window: String) -> Result<(), RemoteError> {
+        self.state.lock().map_err(poisoned)?.private = false;
         self.state
             .lock()
             .map_err(poisoned)?
@@ -227,7 +228,10 @@ impl Handler for FakeDaemon<'_> {
     }
 
     fn open_url(&mut self, _url: String) -> Result<WindowInfo, RemoteError> {
-        Err(RemoteError::handler("no browser"))
+        self.state.lock().map_err(poisoned)?.private = true;
+        let mut window = settings_window();
+        window.state.agent_workspace = true;
+        Ok(window)
     }
 }
 

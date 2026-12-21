@@ -35,6 +35,7 @@ impl DesktopSession {
     pub(super) async fn open_app(
         &mut self,
         name: Option<&str>,
+        private: bool,
     ) -> Result<StepOutcome, DesktopError> {
         let Some(name) = name else {
             return Ok(StepOutcome::failed("Say which app to open."));
@@ -45,10 +46,11 @@ impl DesktopSession {
             )));
         };
         let windows = self.windows().await?;
-        if let Some(window) = Self::user_windows(&app, &windows)
-            .into_iter()
-            .max_by_key(|window| window.state.activated)
-            .cloned()
+        if !private
+            && let Some(window) = Self::user_windows(&app, &windows)
+                .into_iter()
+                .max_by_key(|window| window.state.activated)
+                .cloned()
         {
             self.client.focus(&window.identifier).await?;
             self.current = Some(window.identifier.clone());
@@ -58,7 +60,8 @@ impl DesktopSession {
                 observation,
             ));
         }
-        let process = self.client.launch(app.command()).await?;
+        self.begin_action().await?;
+        let process = self.client.launch_on(app.command(), private).await?;
         let Some(window) = self
             .wait_for_window(&app, Some(process), WINDOW_WAIT, &windows)
             .await?
@@ -69,6 +72,14 @@ impl DesktopSession {
                 WINDOW_WAIT.as_secs()
             )));
         };
+        if private {
+            if !window.state.agent_workspace || u32::try_from(window.pid).ok() != Some(process) {
+                return Ok(StepOutcome::failed(
+                    "The app did not open a confirmed private window. Check list_windows before acting.",
+                ));
+            }
+            self.private_windows.insert(window.identifier.clone());
+        }
         self.current = Some(window.identifier.clone());
         let observation = self.observe(&window.identifier).await?;
         Ok(StepOutcome::changed(
@@ -118,6 +129,12 @@ impl DesktopSession {
         if agent_browser {
             self.begin_action().await?;
             let tab = self.client.open_url(&url).await?;
+            if !tab.state.agent_workspace {
+                return Ok(StepOutcome::failed(
+                    "The browser did not confirm private placement.",
+                ));
+            }
+            self.private_windows.insert(tab.identifier.clone());
             self.current = Some(tab.identifier.clone());
             let observation = self.observe(&tab.identifier).await?;
             return Ok(StepOutcome::changed(

@@ -31,8 +31,13 @@ pub fn tool_specs(with_vision: bool) -> Vec<ToolSpec> {
         ),
         spec(
             "open_app",
-            "Open an installed app by name, or focus its window when it is already open. Returns the window and what it shows. Example: {\"name\": \"Settings\"}. For a web address use open_url, not open_app.",
-            json!({"type": "object", "properties": {"name": {"type": "string", "description": "App name, for example Settings, Files or web browser"}}, "required": ["name"]}),
+            "Open a private app by default. Set private=false only to show it or use an existing user window. Returns the window and what it shows. Example: {\"name\": \"Settings\"}. For a web address use open_url, not open_app.",
+            json!({"type": "object", "properties": {"private":{"type":"boolean","default":true},"name": {"type": "string", "description": "App name, for example Settings, Files or web browser"}}, "required": ["name"]}),
+        ),
+        spec(
+            "present_window",
+            "Move a private result from this task to the user workspace only for review or when requested.",
+            json!({"type":"object","required":["window"],"properties":{"window":{"type":"string","description":"Exact window ID"}}}),
         ),
         spec(
             "focus_window",
@@ -66,7 +71,7 @@ pub fn tool_specs(with_vision: bool) -> Vec<ToolSpec> {
         ),
         spec(
             "open_url",
-            "Open a web address in a new tab. browser user (the default) uses the user's own browser, where they are signed in. browser agent uses a separate browser with no sign-ins. Example: {\"url\": \"github.com\"}. To search the web, open a search address, for example https://duckduckgo.com/?q=project+dashboard.",
+            "Open a web address in a new tab. browser user uses the user's own browser, where they are signed in. browser agent (the default) uses a separate browser with no sign-ins. Example: {\"url\": \"github.com\"}. To search the web, open a search address, for example https://duckduckgo.com/?q=project+dashboard.",
             json!({"type": "object", "properties": {"url": {"type": "string"}, "browser": {"type": "string", "enum": ["user", "agent"]}}, "required": ["url"]}),
         ),
         spec(
