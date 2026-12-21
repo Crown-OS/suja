@@ -3,6 +3,7 @@
 
 mod arguments;
 mod elements;
+mod generated;
 mod launch;
 mod windows;
 
@@ -22,6 +23,10 @@ use arguments::{bool_argument, str_argument};
 
 pub struct DesktopSession {
     client: Arc<ComputerUse>,
+    catalog: crownos_ui_elements::catalog::Catalog,
+    generated: Vec<suja_model::ToolSpec>,
+    pending_target: Option<(String, String, String)>,
+    pub(crate) guide: bool,
     vision: Option<Arc<Vision>>,
     apps: Option<Vec<DesktopApp>>,
     pending_title: Option<String>,
@@ -41,6 +46,10 @@ pub type Fatal = DesktopError;
 impl DesktopSession {
     pub fn new(client: Arc<ComputerUse>, vision: Option<Arc<Vision>>, title: String) -> Self {
         Self {
+            catalog: client.catalog(),
+            generated: Vec::new(),
+            pending_target: None,
+            guide: false,
             client,
             vision,
             apps: None,
@@ -82,8 +91,14 @@ impl DesktopSession {
 
     /// Runs one tool call. With `approved`, the user has said yes to it.
     pub async fn execute(&mut self, call: &ToolCall, approved: bool) -> Result<StepOutcome, Fatal> {
+        if self.guide && !generated::guidance(&call.name) && !call.name.starts_with("ui_") {
+            return Ok(StepOutcome::failed(
+                "Guidance only. Locate the control and leave it unchanged.",
+            ));
+        }
         let arguments = &call.arguments;
         let outcome = match call.name.as_str() {
+            name if name.starts_with("ui_") => self.generated_call(call, approved).await,
             "list_windows" => self.list_windows().await,
             "open_app" => self.open_app(str_argument(arguments, "name")).await,
             "focus_window" => self.focus_window(str_argument(arguments, "window")).await,

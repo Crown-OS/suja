@@ -46,6 +46,13 @@ impl ComputerUse {
         }
     }
 
+    pub(crate) fn catalog(&self) -> crownos_ui_elements::catalog::Catalog {
+        if self.socket_dir.is_some() {
+            return Default::default();
+        }
+        crownos_ui_elements::catalog::Catalog::load(&self.agent)
+    }
+
     async fn send<M: MethodMsg>(
         &self,
         args: &M::Args,

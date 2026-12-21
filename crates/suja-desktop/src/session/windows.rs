@@ -110,6 +110,7 @@ impl DesktopSession {
             }
             Err(error) => return Err(error),
         };
+        self.discover(&snapshot, window.state.agent_workspace);
         Ok(self
             .views
             .entry(window.identifier.clone())

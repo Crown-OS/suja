@@ -627,3 +627,130 @@ async fn an_answer_in_text_that_fails_the_check_twice_is_not_completed() {
             .any(|problem| problem.contains("nothing shows the wallpaper"))
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guidance_exposes_locations_and_refuses_even_an_explicit_edit_call() {
+    let (dir, state) = fake_daemon();
+    let model = ScriptedModel::new(vec![
+        ("read_window", json!({})),
+        (
+            "ui_atspi_list_item",
+            json!({"window":"settings-1","name":"Wallpaper"}),
+        ),
+        ("click", json!({"target":"Wallpaper"})),
+        done(false),
+    ]);
+    let report = finished(
+        agent(model.clone(), &dir)
+            .start("Show me where Wallpaper is", CancellationToken::new())
+            .await,
+    );
+    assert!(
+        state
+            .lock()
+            .is_ok_and(|s| s.acts.is_empty() && s.tasks.is_empty())
+    );
+    assert!(report.problems.iter().any(|p| p.contains("Guidance only")));
+    let requests = model.loop_requests();
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.tools.iter().all(|t| t.name != "click"))
+    );
+    assert!(
+        requests[1]
+            .tools
+            .iter()
+            .any(|t| t.name == "ui_atspi_list_item")
+    );
+    assert!(format!("{:?}", requests[2].transcript).contains("bounds"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn generated_delete_requires_confirmation_on_the_same_target() {
+    let (dir, state) = fake_daemon();
+    if let Ok(mut s) = state.lock() {
+        s.private = true;
+    }
+    let model = ScriptedModel::new(vec![
+        ("read_window", json!({})),
+        (
+            "ui_atspi_button",
+            json!({"window":"settings-1","name":"Delete wallpaper","operation":"activate"}),
+        ),
+        done(false),
+    ]);
+    let desktop = agent(model, &dir);
+    let TaskEnd::Waiting { task, question } = desktop
+        .start("Delete my wallpaper", CancellationToken::new())
+        .await
+    else {
+        panic!("missing confirmation");
+    };
+    assert!(question.contains("Delete wallpaper"));
+    if let Ok(mut s) = state.lock() {
+        assert!(s.acts.is_empty());
+        s.wallpaper_page = true;
+    }
+    let report = finished(desktop.resume(*task, CancellationToken::new()).await);
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("approved target changed"))
+    );
+    assert!(state.lock().is_ok_and(|s| s.acts.is_empty()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run with TEST_SUJA in the isolated nested MCP harness"]
+async fn nested_private_controls() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(std::env::var("SUJA_NESTED_TEST")?, "1");
+    let client = Arc::new(ComputerUse::new("Suja"));
+    client.begin_task("Test Suja controls").await?;
+    let tab=client.open_url("data:text/html,<title>Suja</title><button onclick=\"this.textContent='Ready'\">Apply</button><input aria-label='Message'>").await?;
+    assert!(tab.state.agent_workspace);
+    let id = tab.identifier;
+    let model = ScriptedModel::new(vec![
+        ("read_window", json!({"window":id})),
+        (
+            "ui_browser_textbox",
+            json!({"window":id,"name":"Message","operation":"type_text","text":"Résumé"}),
+        ),
+        (
+            "ui_browser_button",
+            json!({"window":id,"name":"Apply","operation":"activate"}),
+        ),
+        done(true),
+    ]);
+    let desktop = DesktopAgent::new(
+        model.clone(),
+        client.clone(),
+        None,
+        DesktopLimits {
+            max_steps: 10,
+            time_limit: Duration::from_secs(30),
+        },
+        None,
+    );
+    let result = finished(
+        desktop
+            .start("Fill Message and apply", CancellationToken::new())
+            .await,
+    );
+    assert!(result.problems.is_empty(), "{result:?}");
+    let view = client.snapshot(&id).await?;
+    assert!(view.elements.iter().any(|e| e.name == "Ready"));
+    assert!(
+        view.elements
+            .iter()
+            .any(|e| e.name == "Message" && e.value.as_deref() == Some("Résumé"))
+    );
+    assert!(
+        model.loop_requests()[1]
+            .tools
+            .iter()
+            .any(|t| t.name == "ui_browser_button")
+    );
+    Ok(())
+}

@@ -160,8 +160,9 @@ impl DesktopAgent {
 
     pub async fn start(&self, task: &str, cancel: CancellationToken) -> TaskEnd {
         tracing::debug!(%task, "desktop task started");
-        let session =
+        let mut session =
             DesktopSession::new(self.client.clone(), self.vision.clone(), task_title(task));
+        session.guide = crate::route::guidance_request(task);
         let windows = match self.client.list_windows().await {
             Ok(windows) => windows_text(&windows),
             Err(error) => return TaskEnd::Finished(failed_to_start(error)),
@@ -201,6 +202,9 @@ impl DesktopAgent {
     /// Runs a request that only opens an app or an address. Gives the run back when it is not
     /// one, or when the fixed path failed, so that the agent takes it.
     async fn direct_route(&self, mut run: Box<TaskRun>) -> Result<TaskEnd, Box<TaskRun>> {
+        if run.session.guide {
+            return Err(run);
+        }
         let task_route = route(&run.task);
         tracing::debug!(route = ?task_route, "desktop task route");
         let call = match task_route {
@@ -301,10 +305,10 @@ impl DesktopAgent {
                 return self.finish(run, TaskStatus::OutOfTime, String::new()).await;
             }
             keep_only_latest_views(&mut run.transcript);
-            let reply = match self.reply(&run.transcript, &cancel).await {
+            let reply = match self.reply(&run, &cancel).await {
                 Err(ModelError::ContextFull) => {
                     drop_all_views(&mut run.transcript);
-                    self.reply(&run.transcript, &cancel).await
+                    self.reply(&run, &cancel).await
                 }
                 other => other,
             };
@@ -519,13 +523,13 @@ impl DesktopAgent {
     /// The model's next reply in the loop; `None` when the turn was cancelled.
     async fn reply(
         &self,
-        transcript: &[Entry],
+        run: &TaskRun,
         cancel: &CancellationToken,
     ) -> Result<Option<AssistantReply>, ModelError> {
         let request = TurnRequest {
             system: self.system.clone(),
-            tools: self.tools.clone(),
-            transcript: transcript.to_vec(),
+            tools: run.session.specs(&self.tools),
+            transcript: run.transcript.clone(),
             max_reply_tokens: REPLY_TOKENS,
         };
         self.collect(request, cancel).await

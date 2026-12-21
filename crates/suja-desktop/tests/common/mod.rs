@@ -32,6 +32,7 @@ pub struct DaemonState {
     pub pause_answers: VecDeque<PauseState>,
     /// The page that a click on Wallpaper opened.
     pub wallpaper_page: bool,
+    pub private: bool,
     /// `make_hidden` and `make_visible` calls, in order.
     pub moves: Vec<String>,
     /// The text in the search field, as a toolkit that reads it back shows it.
@@ -105,6 +106,7 @@ impl Handler for FakeDaemon<'_> {
 
     fn list_windows(&mut self) -> Result<Vec<WindowInfo>, RemoteError> {
         let mut window = settings_window();
+        window.state.agent_workspace = self.state.lock().map_err(poisoned)?.private;
         if self.state.lock().map_err(poisoned)?.wallpaper_page {
             window.title = "Wallpaper - Settings".into();
         }

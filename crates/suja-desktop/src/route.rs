@@ -17,6 +17,27 @@ const LEADING_WORDS: &[&str] = &["the", "my", "up"];
 const TRAILING_WORDS: &[&str] = &["app", "application", "please", "for me", "now"];
 const LONGEST_APP_NAME_WORDS: usize = 3;
 
+pub fn guidance_request(task: &str) -> bool {
+    let request = task.to_lowercase();
+    let request = request
+        .split_whitespace()
+        .skip_while(|s| POLITE_WORDS.contains(s))
+        .collect::<Vec<_>>()
+        .join(" ");
+    [
+        "where ",
+        "how do ",
+        "how can ",
+        "show me where ",
+        "show me how ",
+        "guide me ",
+        "point out ",
+        "highlight ",
+    ]
+    .iter()
+    .any(|prefix| request.starts_with(prefix))
+}
+
 pub fn route(task: &str) -> Route {
     let request = task.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
     if request.contains(" and ") || request.contains(" then ") || request.contains(',') {
