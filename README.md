@@ -121,7 +121,28 @@ through crownos-computer-use:
    scrolls. Each result tells what changed in the window. `look` asks the vision model about a
    screenshot. Repeated failures and step and time limits end the task.
 4. Check. When the agent says that it is done, the model checks the task against the window. A
-   task that fails the check twice ends as not completed.
+   task that fails the check twice or returns an unreadable verdict ends as incomplete.
+
+For guidance, say “Show me where to save” or “How do I save?” Suja recognizes
+common English prefixes and limits the available tools to reads and outlines.
+An outline needs a visible agent tab or a focused native window with a recent
+Crownpositor. Suja can explain the location if an outline is unavailable.
+
+For multi-step work, Suja prepares intermediate windows in a private workspace.
+It can present the requested result with `present_window`. A direct request to
+open one app or website still opens it on the user desktop. Ask for your own
+browser when the task needs your existing sign-in.
+
+Suja uses the daemon directly. It shares the MCP catalog implementation and
+generates tools from the latest accessible controls. Only a private window
+accepts generated edits. A generated fill must start with an empty field and
+pass an exact readback. For activation, `expected_name` checks that a new label
+appears. Otherwise the report records only dispatch.
+
+Use `read_image_text` for English text missing from the tree. It needs the optional
+Tesseract engine and English data. The daemon must permit the screenshot.
+`watch_window` checks for a visual change locally. Neither tool proves that an
+action succeeded.
 
 Rules:
 
@@ -132,7 +153,8 @@ Rules:
 - The report lists only the actions that the desktop confirmed. Typed text must show up in the
   field.
 - An action that needs the agent's cursor moves the user's window to the agent workspace, and
-  the window comes back when the task ends. Takeover pauses the task, and Stop ends it.
+  the window comes back when the task ends. Takeover pauses the task. An interrupted action is discarded after Resume.
+  Start a fresh request to continue. Stop ends the task.
 - `type_secret` types a stored secret by its name. Suja never sees the value.
 
 Your own browser windows keep your profile and logins. Chrome must start with
