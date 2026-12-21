@@ -10,6 +10,7 @@ suja-model = { workspace = true }
 suja-tools = { workspace = true }
 crownos-computer-use-protocol = { workspace = true }
 crownos-ui-elements = { workspace = true }
+crownos-ui-vision = { workspace = true }
 crownos-ipc = { workspace = true, features = ["tokio"] }
 async-trait = "0.1"
 base64 = "0.22"

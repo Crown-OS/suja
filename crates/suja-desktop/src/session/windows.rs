@@ -137,6 +137,31 @@ impl DesktopSession {
         ))
     }
 
+    pub(super) async fn visual_read(
+        &mut self,
+        wanted: Option<&str>,
+    ) -> Result<StepOutcome, DesktopError> {
+        let window = self.resolve_window(wanted).await?;
+        let png = self.client.screenshot(&window.identifier).await?;
+        let reading = crownos_ui_vision::recognize(&png)
+            .await
+            .map_err(|e| DesktopError::Vision(e.to_string()))?;
+        let text = reading
+            .words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        Ok(StepOutcome::looked(
+            format!(
+                "Read {} words. Truncated={}.",
+                reading.words.len(),
+                reading.truncated
+            ),
+            format!("{UNTRUSTED}\n{text}"),
+        ))
+    }
+
     pub(super) async fn look(
         &mut self,
         wanted: Option<&str>,

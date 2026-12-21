@@ -201,6 +201,11 @@ impl DesktopSession {
 pub(super) fn guidance(name: &str) -> bool {
     matches!(
         name,
-        "list_windows" | "read_window" | "look" | "ask_user" | "done"
+        "list_windows"
+            | "read_image_text"
+            | "read_window"
+            | "look"
+            | "ask_user"
+            | "done"
     )
 }

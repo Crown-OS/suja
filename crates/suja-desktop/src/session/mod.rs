@@ -115,6 +115,12 @@ impl DesktopSession {
                     .await
             }
             "focus_window" => self.focus_window(str_argument(arguments, "window")).await,
+            "read_image_text" => {
+                self.visual_read(
+                    str_argument(arguments, "window"),
+                )
+                .await
+            }
             "read_window" => {
                 self.read_window(
                     str_argument(arguments, "window"),

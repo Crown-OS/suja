@@ -573,6 +573,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crownos-ui-vision"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "crownos-voice-protocol"
 version = "0.1.0"
 dependencies = [
@@ -2991,6 +3000,7 @@ dependencies = [
  "crownos-computer-use-protocol",
  "crownos-ipc",
  "crownos-ui-elements",
+ "crownos-ui-vision",
  "dirs",
  "reqwest",
  "rustix",

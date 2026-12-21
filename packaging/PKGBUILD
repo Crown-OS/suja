@@ -21,7 +21,9 @@ depends=(glibc gcc-libs nvidia-utils llama-cpp ggml-cuda onnxruntime pipewire
          wireplumber wl-clipboard libnotify playerctl brightnessctl xdg-utils curl
          tar bzip2 util-linux)
 makedepends=(cargo clang git)
-optdepends=('libpulse: pactl for confirmed volume changes'
+optdepends=('tesseract: local text recognition'
+            'tesseract-data-eng: English text recognition'
+            'libpulse: pactl for confirmed volume changes'
             'zenity: local confirmation for volume changes'
             'crownbar: companion orb widget'
             'onnxruntime-cuda: speech recognition on the NVIDIA GPU (stt_gpu in suja.ron)'

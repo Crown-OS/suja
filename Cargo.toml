@@ -63,6 +63,7 @@ crownos-protocols = { git = "https://github.com/crown-os/crownos-protocols", fea
 crownos-clipboard = { git = "https://github.com/crown-os/crownos-clipboard", default-features = false }
 crownos-computer-use-protocol = { git = "https://github.com/crown-os/crownos-computer-use" }
 crownos-ui-elements = { git = "https://github.com/crown-os/crownos-computer-use" }
+crownos-ui-vision = { path = "../crownos-computer-use/crates/vision" }
 wayland-client = "0.31"
 
 serde = { version = "1", features = ["derive"] }

@@ -45,6 +45,11 @@ pub fn tool_specs(with_vision: bool) -> Vec<ToolSpec> {
             json!({"type": "object", "properties": {"window": window_property()}, "required": ["window"]}),
         ),
         spec(
+            "read_image_text",
+            "Read English text locally from a permitted window image when the accessibility tree is incomplete. Never click by pixel position.",
+            json!({"type":"object","properties":{"window":window_property()}}),
+        ),
+        spec(
             "read_window",
             "Read the buttons, fields, links, tabs and text of a window. Each line is: ref role \"name\" = value. Use the ref or the name with click and type_text. Example: {\"window\": \"Settings\", \"filter\": \"wallpaper\"}. Read again after the window changes, because old refs stop working.",
             json!({"type": "object", "properties": {"window": window_property(), "filter": {"type": "string", "description": "Only elements that contain these words"}}}),
