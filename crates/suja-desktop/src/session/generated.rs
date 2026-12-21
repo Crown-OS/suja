@@ -35,7 +35,7 @@ struct Input {
 
 fn spec(name: String, definition: Definition, edit: bool) -> ToolSpec {
     let mut operations = vec!["locate"];
-    if definition.source == Source::Browser {
+    if definition.source == Source::Browser || !edit {
         operations.push("highlight");
     }
     if edit {
@@ -123,7 +123,7 @@ impl DesktopSession {
                 };
                 return Ok(StepOutcome::looked("Located the control.",json!({"window":input.window,"ref":element.reference.to_string(),"bounds":bounds,"coordinates":coordinates}).to_string()));
             }
-            Operation::Highlight if element.source == Source::Browser => (Action::Highlight, None),
+            Operation::Highlight => (Action::Highlight, None),
             Operation::Activate if private && !definition.editable() => {
                 (Action::BackgroundActivate, Some(Intent::Click(&element)))
             }
@@ -173,7 +173,7 @@ impl DesktopSession {
         }
         match action {
             Action::Highlight => Ok(StepOutcome::looked(
-                "Requested a five-second browser highlight.",
+                "Requested a brief control outline.",
                 "",
             )),
             Action::BackgroundType { text } => {
