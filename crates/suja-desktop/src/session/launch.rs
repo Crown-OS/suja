@@ -97,8 +97,8 @@ impl DesktopSession {
         before: &[WindowInfo],
     ) -> Result<Option<WindowInfo>, DesktopError> {
         let started = Instant::now();
+        let mut listener = self.client.window_events().await;
         while started.elapsed() < limit {
-            tokio::time::sleep(POLL).await;
             let windows = self.windows().await?;
             let changed = windows.iter().find(|window| {
                 let ours = app.owns_window(&window.app_id)
@@ -111,6 +111,20 @@ impl DesktopSession {
             });
             if let Some(window) = changed {
                 return Ok(Some(window.clone()));
+            }
+            let wait = POLL.min(limit.saturating_sub(started.elapsed()));
+            if let Some(events) = listener.as_mut() {
+                if let Ok(Err(_)) = tokio::time::timeout(
+                    wait,
+                    events
+                        .next_event::<crownos_computer_use_protocol::computer_use::WindowOpened>(),
+                )
+                .await
+                {
+                    listener = None;
+                }
+            } else {
+                tokio::time::sleep(wait).await;
             }
         }
         Ok(None)

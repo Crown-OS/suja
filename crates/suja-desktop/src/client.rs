@@ -222,6 +222,12 @@ impl ComputerUse {
         .await
     }
 
+    pub(crate) async fn window_events(&self) -> Option<AsyncClient> {
+        let mut listener = self.introduce().await.ok()?;
+        listener.subscribe::<proto::WindowOpened>().await.ok()?;
+        Some(listener)
+    }
+
     /// Starts a program on the user's screen and gives its process id.
     pub async fn launch(&self, command: Vec<String>) -> Result<u32, DesktopError> {
         self.launch_on(command, false).await
