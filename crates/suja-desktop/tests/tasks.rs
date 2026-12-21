@@ -719,7 +719,7 @@ async fn nested_private_controls() -> Result<(), Box<dyn std::error::Error>> {
         ),
         (
             "ui_browser_button",
-            json!({"window":id,"name":"Apply","operation":"activate"}),
+            json!({"window":id,"name":"Apply","operation":"activate","expected_name":"Ready"}),
         ),
         done(true),
     ]);
@@ -739,6 +739,7 @@ async fn nested_private_controls() -> Result<(), Box<dyn std::error::Error>> {
             .await,
     );
     assert!(result.problems.is_empty(), "{result:?}");
+    assert_eq!(result.actions.len(), 2, "{result:?}");
     let view = client.snapshot(&id).await?;
     assert!(view.elements.iter().any(|e| e.name == "Ready"));
     assert!(

@@ -31,6 +31,7 @@ struct Input {
     #[serde(default)]
     operation: Operation,
     text: Option<String>,
+    expected_name: Option<String>,
 }
 
 fn spec(name: String, definition: Definition, edit: bool) -> ToolSpec {
@@ -50,6 +51,9 @@ fn spec(name: String, definition: Definition, edit: bool) -> ToolSpec {
         "operation":{"type":"string","enum":operations,"default":"locate"}}});
     if edit && definition.editable() {
         parameters["properties"]["text"] = json!({"type":"string","minLength":1,"description":"Fill an empty field only. Never supply a secret."});
+    }
+    if edit && !definition.editable() {
+        parameters["properties"]["expected_name"] = json!({"type":"string","minLength":1,"description":"Exact accessible label expected to appear after activation. It must be absent now."});
     }
     ToolSpec {
         name,
@@ -99,6 +103,9 @@ impl DesktopSession {
         };
         if input.window.trim().is_empty()
             || input.name.trim().is_empty()
+            || input.expected_name.as_ref().is_some_and(|name| {
+                name.trim().is_empty() || !matches!(input.operation, Operation::Activate)
+            })
             || input.text.is_some() && !matches!(input.operation, Operation::TypeText)
         {
             return Ok(StepOutcome::failed("Check the window, name and operation."));
@@ -108,6 +115,15 @@ impl DesktopSession {
             return Ok(StepOutcome::failed("Use an exact window ID."));
         }
         let view = self.take_view(&window).await?;
+        if input
+            .expected_name
+            .as_ref()
+            .is_some_and(|name| view.elements.iter().any(|e| &e.name == name))
+        {
+            return Ok(StepOutcome::failed(
+                "The expected label is already present. Check the result before acting.",
+            ));
+        }
         let element = match unique(&view.elements, definition, &input.name) {
             Ok(element) => element.clone(),
             Err(reason) => return Ok(StepOutcome::failed(reason)),
@@ -190,10 +206,28 @@ impl DesktopSession {
                     "",
                 ))
             }
-            _ => Ok(StepOutcome::looked(
-                "Activation dispatched. Verify the requested change before continuing.",
-                self.observe(&window.identifier).await?,
-            )),
+            _ => {
+                let observation = self.observe(&window.identifier).await?;
+                if let Some(expected) = input.expected_name {
+                    if self
+                        .views
+                        .get(&window.identifier)
+                        .is_some_and(|tree| tree.elements.iter().any(|e| e.name == expected))
+                    {
+                        return Ok(StepOutcome::changed(
+                            "The expected label appeared after activation.",
+                            observation,
+                        ));
+                    }
+                    return Ok(StepOutcome::failed(
+                        "Activation dispatched. The expected label did not appear. Read the window before continuing. Do not repeat the action.",
+                    ));
+                }
+                Ok(StepOutcome::looked(
+                    "Activation dispatched. Verify the requested change before continuing.",
+                    observation,
+                ))
+            }
         }
     }
 }
