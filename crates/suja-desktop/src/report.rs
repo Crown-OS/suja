@@ -61,7 +61,7 @@ impl Report {
             && !self.summary.is_empty()
         {
             detail.push_str(
-                "The task changed nothing. The completion check found that what the desktop agent read backs up its summary.\n",
+                "No edits were independently confirmed. The completion check found that what the desktop agent read backs up its summary.\n",
             );
         }
         if !self.problems.is_empty() {

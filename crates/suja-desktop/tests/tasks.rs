@@ -784,3 +784,16 @@ async fn only_the_requested_private_result_moves_to_the_user() {
             .is_ok_and(|s| s.moves == ["visible settings-1"] && !s.private)
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unrecognized_verdict_does_not_confirm_completion() {
+    let (dir, _state) = fake_daemon();
+    let model = ScriptedModel::new(vec![("read_window", json!({})), done(true)])
+        .with_verdicts(&["unclear"]);
+    let report = finished(
+        agent(model, &dir)
+            .start("read the settings", CancellationToken::new())
+            .await,
+    );
+    assert_eq!(report.status, TaskStatus::NotCompleted, "{report:?}");
+}

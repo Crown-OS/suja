@@ -482,7 +482,7 @@ impl DesktopAgent {
                 run.problems.push(
                     "the completion check gave no answer, so completion is not verified".to_owned(),
                 );
-                Ok((TaskStatus::Completed, summary.to_owned()))
+                Ok((TaskStatus::NotCompleted, summary.to_owned()))
             }
         }
     }
