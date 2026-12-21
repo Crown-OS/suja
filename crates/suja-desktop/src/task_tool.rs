@@ -31,7 +31,7 @@ impl Tool for DesktopTaskTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: DESKTOP_TASK_TOOL,
-            description: "Operate the user's desktop: open and switch apps and windows, open websites in the user's browser, read what is on screen, click, type, use keyboard shortcuts, scroll, and change settings in apps. Give the user's whole request as the task, with every detail they said. It returns what was done and what was not. Not for reading or finding files (read_file, search_files), volume or brightness (adjust_setting), or media playback (media_control).",
+            description: "Guide the user or operate desktop apps and websites. Pass the whole request in the user's words. Preserve requests to show a control without editing. Prepare work in private and present the requested result. Specify the user's own browser for signed-in work. It returns what was done and what was not. Not for reading or finding files (read_file, search_files), volume or brightness (adjust_setting), or media playback (media_control).",
             parameters: json!({
                 "type": "object",
                 "properties": {
